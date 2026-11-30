@@ -7,9 +7,35 @@
   >
     <form @submit.prevent="handleSubmit" class="space-y-5">
       <div class="p-3 bg-primary/5 rounded-xl border border-primary/15 text-xs text-slate-600 dark:text-slate-300">
-        Название программы, номер группы, число слушателей, период обучения и дисциплина
-        («Aviatsiya xavfsizligi / Авиационная безопасность») подставляются автоматически.
-        Место проведения и дату заполнения укажите ниже.
+        Название программы, номер группы, число слушателей и период обучения подставляются
+        автоматически. Место проведения и дату заполнения укажите ниже, дисциплину при
+        необходимости измените.
+      </div>
+
+      <div>
+        <label :class="labelClass">
+          O‘qitilgan fan / modul (дисциплина, узбекский) <span class="text-danger">*</span>
+        </label>
+        <input
+          v-model="form.disciplineUz"
+          type="text"
+          maxlength="200"
+          :class="inputClasses('disciplineUz')"
+        />
+        <p v-if="errors.disciplineUz" class="mt-1 text-xs text-danger">{{ errors.disciplineUz }}</p>
+      </div>
+
+      <div>
+        <label :class="labelClass">
+          Преподаваемая дисциплина / модуль (русский) <span class="text-danger">*</span>
+        </label>
+        <input
+          v-model="form.disciplineRu"
+          type="text"
+          maxlength="200"
+          :class="inputClasses('disciplineRu')"
+        />
+        <p v-if="errors.disciplineRu" class="mt-1 text-xs text-danger">{{ errors.disciplineRu }}</p>
       </div>
 
       <div>
@@ -89,6 +115,20 @@
         </div>
       </div>
 
+      <label class="flex items-start gap-3 cursor-pointer">
+        <input
+          v-model="isExecutor"
+          type="checkbox"
+          class="mt-0.5 w-5 h-5 shrink-0 rounded border-gray-300 text-primary focus:ring-primary dark:border-strokedark dark:bg-boxdark"
+        />
+        <span class="text-sm font-medium text-slate-700 dark:text-slate-200">
+          Исполнитель
+          <span class="block text-xs font-normal text-slate-500">
+            O‘qituvchi-instruktorning (ijrochi) F.I.Sh. / Ф.И.О. Инструктора-преподавателя (исполнитель)
+          </span>
+        </span>
+      </label>
+
       <div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
         <UiButton type="button" variant="outline" @click="$emit('close')">
           Отмена
@@ -122,6 +162,9 @@ interface QuestionnaireForm {
   /** ГГГГ-ММ-ДД */
   filledDate: string;
   instructorId: string | null;
+  isExecutor: boolean;
+  disciplineUz: string;
+  disciplineRu: string;
 }
 
 const props = defineProps<{
@@ -144,7 +187,13 @@ const inputClass =
 
 // Введённые данные сохраняются, пока открыта страница группы, — при повторном скачивании
 // их не нужно набирать заново
-const form = ref({ placeUz: "", placeRu: "", filledDate: "" });
+const form = ref({
+  placeUz: "",
+  placeRu: "",
+  filledDate: "",
+  disciplineUz: "Aviatsiya xavfsizligi",
+  disciplineRu: "Авиационная безопасность",
+});
 const errors = ref<Record<string, string>>({});
 
 const inputClasses = (field: string) => [
@@ -159,6 +208,8 @@ const loadFailed = ref(false);
 const selectedId = ref<string | null>(null);
 // Пользователь сам выбрал вариант — при повторном открытии он не сбрасывается
 const chosen = ref(false);
+// Пометка «(ijrochi) / (исполнитель)» в строке инструктора
+const isExecutor = ref(false);
 
 const options = computed(() => [
   ...instructors.value.map((instructor) => ({ id: instructor.id, label: instructor.fullName })),
@@ -204,9 +255,14 @@ const handleSubmit = () => {
     placeRu: clean(form.value.placeRu),
     filledDate: form.value.filledDate,
     instructorId: selectedId.value,
+    isExecutor: isExecutor.value,
+    disciplineUz: clean(form.value.disciplineUz),
+    disciplineRu: clean(form.value.disciplineRu),
   };
 
   errors.value = {};
+  if (!result.disciplineUz) errors.value.disciplineUz = "Укажите дисциплину на узбекском";
+  if (!result.disciplineRu) errors.value.disciplineRu = "Укажите дисциплину на русском";
   if (!result.placeUz) errors.value.placeUz = "Укажите место проведения на узбекском";
   if (!result.placeRu) errors.value.placeRu = "Укажите место проведения на русском";
   if (!result.filledDate) errors.value.filledDate = "Укажите дату заполнения";

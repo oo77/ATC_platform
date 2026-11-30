@@ -10,8 +10,14 @@
  *    «Группа | Дисциплина | Вид | Инструктор»; после ФИО инструктора через пробел — число слушателей.
  *    Блоков в аудитории столько, сколько групп занимается в ней одновременно;
  *  - весь текст — Montserrat ExtraBold ПРОПИСНЫМИ, минимальные отступы от рамок;
+ *  - места проведения: сначала ATC 203, ATC 205, ATC 317, ATC 202, ATC 215, затем остальные;
+ *  - заголовки «День недели», «Дата», «Пара», «Ак. час», «Вид», название дня и дата — вертикально;
+ *  - дата — «23 НОЯ.»;
+ *  - пересдачи в недельное расписание не попадают;
  *  - ячейка «Группа» залита светлым цветом темы Excel (одинаковые цвета не стоят рядом),
- *    название группы — чёрным, у группы, начавшей обучение на прошлых неделях, — тёмно-красным;
+ *    название группы — чёрным, у группы, начавшей обучение на прошлых неделях, — тёмно-красным
+ *    (без подписи «продолжение»: цвета достаточно);
+ *  - «Авиационный/-ая/-ые…» в дисциплине сокращается до «Авиа»;
  *  - дисциплина длиннее трёх слов сокращается: «первые три слова ...»;
  *  - печать: A3, альбомная, на одну страницу.
  *
@@ -44,7 +50,7 @@ export interface ScheduleExcelInput {
   events: ScheduleEvent[];
   /** Количество слушателей по id группы */
   studentCounts: Map<string, number>;
-  /** Группы, у которых занятия начались до этой недели (получают пометку «продолжение») */
+  /** Группы, у которых занятия начались до этой недели (название — тёмно-красным) */
   continuingGroupIds: Set<string>;
   /** Названия аудиторий — показываются, если на неделе нет ни одного занятия */
   fallbackLocations?: string[];
@@ -54,6 +60,16 @@ export interface ScheduleExcelInput {
   approverPosition: string;
   /** ФИО утверждающего: «Мусаев О.М.» */
   approverName: string;
+  /** Подписи под таблицей: «Согласовано:» и «Исполнитель/подготовил:» (пустые не выводятся) */
+  agreedBy?: Signatory;
+  preparedBy?: Signatory;
+}
+
+export interface Signatory {
+  /** Должность — слева */
+  position: string;
+  /** ФИО — справа, под блоком «УТВЕРЖДАЮ» */
+  name: string;
 }
 
 /** Начало и конец академического часа, минуты от полуночи */
@@ -70,16 +86,18 @@ export interface HourSpan {
 const FONT_NAME = "Montserrat ExtraBold";
 /** Группа | Дисциплина | Вид | Инструктор (с количеством слушателей после ФИО) */
 const BLOCK_COLUMNS = 4;
-const BLOCK_WIDTHS = [18, 32, 6.5, 22];
+const BLOCK_WIDTHS = [18, 32, 4.5, 22];
 /** Колонки времени внутри каждого места проведения: Пара | Ак. час | Время */
 const TIME_COLUMNS = 3;
-const TIME_WIDTHS = [7.5, 7, 14];
+const TIME_WIDTHS = [4.5, 4.5, 14];
 const FIRST_LOC_COL = 4; // D: B — день недели, C — дата
 const MIN_PERIODS_SHOWN = 8; // 4 пары — как в печатной форме; больше — только если есть занятия
 
 /** Академический час в паре, где меняется дисциплина или вид занятия, и перерыв внутри такой пары */
 export const MIXED_HOUR_MINUTES = 45;
 export const MIXED_BREAK_MINUTES = 5;
+/** Перерыв между парами не короче этого — обеденный: сдвиг времени на нём не переносится дальше */
+const LUNCH_MIN_GAP_MINUTES = 30;
 
 const HEADER_FILL = "FFE2EFDA";
 const DAY_FILL = "FFF2F2F2";
@@ -115,6 +133,15 @@ const lineHeightPt = (size: number) => size * 1.3;
 /** Минимальный зазор от рамки по вертикали (на строку ячейки, пункты) */
 const CELL_V_PAD = 2;
 const DATA_FONT_SIZE = 10;
+
+/** Текст, повёрнутый на 90° (снизу вверх) */
+const VERTICAL = 90;
+
+/** Места проведения, которые идут первыми — в этом порядке; остальные — после них */
+export const PRIORITY_LOCATIONS = ["ATC 203", "ATC 205", "ATC 317", "ATC 202", "ATC 215"];
+
+/** Сокращённые названия месяцев для колонки «Дата»: «23 Ноя.» */
+const MONTHS_SHORT = ["Янв", "Фев", "Мар", "Апр", "Май", "Июн", "Июл", "Авг", "Сен", "Окт", "Ноя", "Дек"];
 
 /** Сокращённые названия дней недели (пн … вс) */
 const DAY_NAMES = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
@@ -162,7 +189,8 @@ const TIMING_NOTE =
   "могут быть начаты с 13:30 при условии соблюдения полного объёма учебной нагрузки и требований образовательной программы. " +
   "В парах, где внутри пары меняется дисциплина или вид занятия (Т/П → Э), академический час составляет 45 минут, " +
   "перерыв между академическими часами такой пары — 5 минут. Если занятие заканчивается на нечётном академическом часе " +
-  "(1, 3, 5, 7, 9), последний академический час составляет 45 минут.";
+  "(1, 3, 5, 7, 9), последний академический час составляет 45 минут. Занятия после обеденного перерыва " +
+  "начинаются по расписанию (с 14:00) — сдвиг времени из-за 45-минутных часов на них не переносится.";
 
 // ============================================================================
 // ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
@@ -192,9 +220,76 @@ function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
 
-/** Дату без часового пояса → Excel-дата (полночь UTC, чтобы не «съезжал» день) */
-function toExcelDate(d: Date): Date {
-  return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+/** 23.11.2026 → «23 Ноя.» */
+export function formatShortDate(d: Date): string {
+  return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}.`;
+}
+
+/** «АТС 317 (…)» / «atc317» → «ATC317(…)»: латиница и кириллица в одном виде, без пробелов */
+function normalizeLocation(name: string): string {
+  return name
+    .toUpperCase()
+    .replace(/А/g, "A")
+    .replace(/Т/g, "T")
+    .replace(/С/g, "C")
+    .replace(/\s+/g, "");
+}
+
+/** Позиция места проведения в приоритетном списке или -1 («ATC 317 (…)» совпадает с «ATC 317») */
+export function locationPriority(name: string): number {
+  const n = normalizeLocation(name);
+  return PRIORITY_LOCATIONS.findIndex((p) => {
+    const key = normalizeLocation(p);
+    return n === key || (n.startsWith(key) && !/\d/.test(n.charAt(key.length)));
+  });
+}
+
+/** Порядок мест проведения: приоритетные → остальные по алфавиту → «Без аудитории» */
+export function compareLocations(a: string, b: string): number {
+  if (a === UNASSIGNED_LOCATION) return b === UNASSIGNED_LOCATION ? 0 : 1;
+  if (b === UNASSIGNED_LOCATION) return -1;
+  const pa = locationPriority(a);
+  const pb = locationPriority(b);
+  if (pa !== -1 || pb !== -1) {
+    if (pa === -1) return 1;
+    if (pb === -1) return -1;
+    if (pa !== pb) return pa - pb;
+  }
+  return a.localeCompare(b, "ru", { numeric: true });
+}
+
+/**
+ * «Авиационная безопасность» / «Авиационных…» → «Авиа безопасность»;
+ * «Авиационно-спасательный» → «Авиа-спасательный»
+ */
+export function abbreviateAviation(text: string): string {
+  // Первые 4 буквы совпадения — «Авиа» в том же регистре, что в исходном тексте
+  return text.replace(/(?<!\p{L})авиацион\p{L}*/giu, (m) => m.slice(0, 4));
+}
+
+/** «Эксплуатационной» → «Экспл-ной», «Эксплуатационные» → «Экспл-ные» */
+export function abbreviateOperational(text: string): string {
+  // «эксплуатацион|ной»: первые 5 букв + «-» + всё после «эксплуатацион» (13 букв)
+  return text.replace(/(?<!\p{L})эксплуатационн\p{L}*/giu, (m) => `${m.slice(0, 5)}-${m.slice(13)}`);
+}
+
+/** Все сокращения слов в названии дисциплины */
+export function abbreviateDiscipline(text: string): string {
+  return abbreviateOperational(abbreviateAviation(text));
+}
+
+/** Аудитория компьютерного тестирования: экзамен в ней — «Э КТ» */
+const COMPUTER_TESTING_LOCATION = "ATC 317";
+
+export function isComputerTestingLocation(name: string): boolean {
+  const idx = locationPriority(name);
+  return idx !== -1 && PRIORITY_LOCATIONS[idx] === COMPUTER_TESTING_LOCATION;
+}
+
+/** Буква вида занятия; экзамен в ATC 317 — «Э КТ» (компьютерное тестирование) */
+export function eventKindCell(eventType: string | null | undefined, locationName: string): string {
+  if (eventType === "assessment" && isComputerTestingLocation(locationName)) return "Э КТ";
+  return eventKindShort(eventType);
 }
 
 /** Русская запись периода: «с 21 по 27 сентября 2026 года» */
@@ -393,10 +488,18 @@ export function computeHourSpans(
   }
 
   let shift = 0;
+  let prevBaseEnd: number | null = null;
   for (const pair of [...byPair.keys()].sort((a, b) => a - b)) {
     const hours = byPair.get(pair)!;
     const baseStart = toMinutes(hours[0]!.startTime);
     const baseEnd = toMinutes(hours[hours.length - 1]!.endTime);
+
+    // Обеденный перерыв «поглощает» сдвиг: после него занятия идут по сетке (14:00),
+    // если только предыдущая пара не заканчивается позже этого времени
+    if (prevBaseEnd !== null && baseStart - prevBaseEnd >= LUNCH_MIN_GAP_MINUTES) {
+      shift = Math.max(0, prevBaseEnd + shift - baseStart);
+    }
+    prevBaseEnd = baseEnd;
 
     if (mixedPairs.has(pair) && hours.length === 2) {
       const start = baseStart + shift;
@@ -548,6 +651,8 @@ export function buildScheduleWorkbook(input: ScheduleExcelInput): ExcelJS.Workbo
 
   for (const event of input.events) {
     if (event.isAllDay) continue;
+    // Пересдачи в недельное расписание не попадают
+    if (isRetake(event)) continue;
 
     const start = new Date(event.startTime);
     const end = new Date(event.endTime);
@@ -601,11 +706,7 @@ export function buildScheduleWorkbook(input: ScheduleExcelInput): ExcelJS.Workbo
     byLocation.get(name)!.push(p);
   }
 
-  const locationNames = [...byLocation.keys()].sort((a, b) => {
-    if (a === UNASSIGNED_LOCATION) return 1;
-    if (b === UNASSIGNED_LOCATION) return -1;
-    return a.localeCompare(b, "ru", { numeric: true });
-  });
+  const locationNames = [...byLocation.keys()].sort(compareLocations);
 
   const locations: LocationPlan[] = [];
   let colCursor = FIRST_LOC_COL;
@@ -617,7 +718,7 @@ export function buildScheduleWorkbook(input: ScheduleExcelInput): ExcelJS.Workbo
       : ["Аудитория"]
     )
       .slice()
-      .sort((a, b) => a.localeCompare(b, "ru", { numeric: true }));
+      .sort(compareLocations);
     for (const name of names) {
       locations.push({ name, lanes: [new Map()], firstCol: colCursor });
       colCursor += TIME_COLUMNS + BLOCK_COLUMNS;
@@ -723,15 +824,17 @@ export function buildScheduleWorkbook(input: ScheduleExcelInput): ExcelJS.Workbo
 
   // Ширина колонок
   ws.getColumn(1).width = 3;
-  ws.getColumn(2).width = 10;
-  ws.getColumn(3).width = 13.5;
+  ws.getColumn(2).width = 5;
+  ws.getColumn(3).width = 5;
   for (const loc of locations) {
     for (let c = 0; c < TIME_COLUMNS; c++) {
       ws.getColumn(loc.firstCol + c).width = TIME_WIDTHS[c]!;
     }
     for (let lane = 0; lane < loc.lanes.length; lane++) {
       for (let c = 0; c < BLOCK_COLUMNS; c++) {
-        ws.getColumn(laneFirstCol(loc, lane) + c).width = BLOCK_WIDTHS[c]!;
+        // В ATC 317 «Вид» шире: там «Э КТ»
+        const width = c === 2 && isComputerTestingLocation(loc.name) ? 7 : BLOCK_WIDTHS[c]!;
+        ws.getColumn(laneFirstCol(loc, lane) + c).width = width;
       }
     }
   }
@@ -808,14 +911,26 @@ export function buildScheduleWorkbook(input: ScheduleExcelInput): ExcelJS.Workbo
 
   ws.getRow(HEADER_TOP).height = fitHeight(1, 11);
   ws.getRow(HEADER_TOP + 1).height = fitHeight(1, 11);
-  ws.getRow(HEADER_BOTTOM).height = fitHeight(2, 11); // «АК. ЧАС» — в две строки
+  // «Пара», «Ак. час», «Вид» — вертикально: высота строки под «АК. ЧАС» поперёк
+  ws.getRow(HEADER_BOTTOM).height = 62;
+
+  // Колонки с вертикальным заголовком: «День недели», «Пара», «Ак. час», «Вид»
+  const verticalHeaderCols = new Set<number>();
+  for (const loc of locations) {
+    verticalHeaderCols.add(loc.firstCol);
+    verticalHeaderCols.add(loc.firstCol + 1);
+    for (let lane = 0; lane < loc.lanes.length; lane++) {
+      verticalHeaderCols.add(laneFirstCol(loc, lane) + 2);
+    }
+  }
 
   for (let r = HEADER_TOP; r <= HEADER_BOTTOM; r++) {
     for (let c = 2; c <= lastCol; c++) {
       const cell = ws.getCell(r, c);
       cell.font = headerFont;
       cell.fill = headerFill;
-      cell.alignment = center;
+      const vertical = c <= 3 || (r === HEADER_BOTTOM && verticalHeaderCols.has(c));
+      cell.alignment = vertical ? { ...center, textRotation: VERTICAL } : center;
     }
   }
 
@@ -843,21 +958,20 @@ export function buildScheduleWorkbook(input: ScheduleExcelInput): ExcelJS.Workbo
     dayCell.value = day.name;
     dayCell.font = { ...baseFont, size: 11 };
     dayCell.fill = dayFill(day.isWeekend);
-    dayCell.alignment = center;
+    dayCell.alignment = { ...center, textRotation: VERTICAL };
 
     const dateCell = ws.getCell(day.firstRow, 3);
-    dateCell.value = toExcelDate(day.date);
-    dateCell.numFmt = "dd.mm.yyyy";
+    dateCell.value = formatShortDate(day.date);
     dateCell.font = baseFont;
     dateCell.fill = dayFill(day.isWeekend);
-    dateCell.alignment = center;
+    dateCell.alignment = { ...center, textRotation: VERTICAL };
 
     if (compactWeekend) {
       // Выходной без занятий: одна серая строка
       for (let c = FIRST_LOC_COL; c <= lastCol; c++) {
         ws.getCell(day.firstRow, c).fill = dayFill(true);
       }
-      ws.getRow(day.firstRow).height = 17.4;
+      ws.getRow(day.firstRow).height = 52; // вертикальная дата «29 НОЯ.» должна поместиться
       continue;
     }
 
@@ -939,7 +1053,9 @@ export function buildScheduleWorkbook(input: ScheduleExcelInput): ExcelJS.Workbo
           groupCell.alignment = center;
 
           const disciplineFull = ev.discipline?.name || ev.title || "";
-          const { text: discipline, truncated } = shortenDiscipline(disciplineFull);
+          const { text: discipline, truncated } = shortenDiscipline(
+            abbreviateDiscipline(disciplineFull),
+          );
           const instructor = shortPersonName(ev.instructor?.fullName);
           const count = listenersCount(ev, input.studentCounts);
 
@@ -951,7 +1067,7 @@ export function buildScheduleWorkbook(input: ScheduleExcelInput): ExcelJS.Workbo
           };
           put(1, discipline, baseFont);
           if (truncated) ws.getCell(row, c0 + 1).note = disciplineFull;
-          put(2, eventKindShort(ev.eventType), baseFont);
+          put(2, eventKindCell(ev.eventType, loc.name), baseFont);
           const instructorCell = count !== null ? `${instructor} ${count}`.trim() : instructor;
           put(3, instructorCell, baseFont);
 
@@ -1051,7 +1167,7 @@ export function buildScheduleWorkbook(input: ScheduleExcelInput): ExcelJS.Workbo
   const notes: Array<{ text: string; size: number }> = [
     { text: TIMING_NOTE, size: 10 },
     {
-      text: "Условные обозначения: Т — теория; П — практика; Э — проверка знаний (экзамен); Д — другое. Название группы тёмно-красным — группа начала обучение на прошлой неделе.",
+      text: "Условные обозначения: Т — теория; П — практика; Э — проверка знаний (экзамен); Э КТ — экзамен (компьютерное тестирование); Д — другое. Название группы тёмно-красным — группа начала обучение на прошлой неделе.",
       size: 10,
     },
   ];
@@ -1074,6 +1190,49 @@ export function buildScheduleWorkbook(input: ScheduleExcelInput): ExcelJS.Workbo
     cell.alignment = { horizontal: "left", vertical: "middle", wrapText: true };
     ws.getRow(row).height = fitHeight(estimateLines(note.text, totalWidth, note.size), note.size);
   });
+
+  // ---- 11а. Подписи: «Согласовано:», «Исполнитель/подготовил:» --------------
+  // Должность — слева (до блока «УТВЕРЖДАЮ»), ФИО — справа, в колонках блока «УТВЕРЖДАЮ»
+  const signatures = [
+    { title: "Согласовано:", person: input.agreedBy },
+    { title: "Исполнитель/подготовил:", person: input.preparedBy },
+  ].filter((s) => s.person && (s.person.position.trim() || s.person.name.trim()));
+
+  const positionLastCol = Math.max(2, approvalFirstCol - 1);
+  let positionWidth = 0;
+  for (let c = 2; c <= positionLastCol; c++) positionWidth += ws.getColumn(c).width ?? 8;
+  const SIGN_FONT_SIZE = 12;
+
+  let signRow = lastRow + 2 + notes.length + 1;
+  for (const { title, person } of signatures) {
+    ws.mergeCells(signRow, 2, signRow, positionLastCol);
+    const titleCell = ws.getCell(signRow, 2);
+    titleCell.value = title;
+    titleCell.font = { ...baseFont, size: SIGN_FONT_SIZE };
+    titleCell.alignment = { horizontal: "left", vertical: "middle" };
+    ws.getRow(signRow).height = fitHeight(1, SIGN_FONT_SIZE);
+    signRow++;
+
+    const position = person!.position.trim();
+    ws.mergeCells(signRow, 2, signRow, positionLastCol);
+    const positionCell = ws.getCell(signRow, 2);
+    positionCell.value = position;
+    positionCell.font = { ...baseFont, size: SIGN_FONT_SIZE };
+    positionCell.alignment = { horizontal: "left", vertical: "middle", wrapText: true };
+
+    if (approvalFirstCol > positionLastCol) {
+      ws.mergeCells(signRow, approvalFirstCol, signRow, lastCol);
+    }
+    const nameCell = ws.getCell(signRow, approvalFirstCol);
+    nameCell.value = person!.name.trim();
+    nameCell.font = { ...baseFont, size: SIGN_FONT_SIZE };
+    nameCell.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
+    ws.getRow(signRow).height = fitHeight(
+      estimateLines(position, positionWidth, SIGN_FONT_SIZE),
+      SIGN_FONT_SIZE,
+    );
+    signRow += 2; // пустая строка между блоками
+  }
 
   // ---- 12. Весь текст — ПРОПИСНЫМИ ------------------------------------------
   ws.eachRow({ includeEmpty: false }, (row) => {
@@ -1104,8 +1263,6 @@ function colorKey(ev: ScheduleEvent): string {
 
 function groupCellText(ev: ScheduleEvent, continuing: Set<string>): string {
   const lines: string[] = [ev.group?.code || ev.title || "—"];
-  if (ev.groupId && continuing.has(ev.groupId)) lines.push("продолжение");
-  if (isRetake(ev)) lines.push("(пересдача)");
   return lines.join("\n");
 }
 

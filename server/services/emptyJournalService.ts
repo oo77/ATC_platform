@@ -57,6 +57,8 @@ export interface EmptyJournalModel {
    * пусто — одна строка с линией для рукописного ввода
    */
   instructors: string[];
+  /** Подпись строк инструкторов — «Instruktor (ijrochi) F.I.Sh» */
+  isExecutor?: boolean;
   /** Все колонки дат вида «17.09», по возрастанию (см. buildDateColumns) */
   dates: string[];
 }
@@ -419,6 +421,18 @@ function renderGroupLine(p: string, model: EmptyJournalModel): string {
   );
 }
 
+/** «Instruktor F.I.Sh» → «Instruktor (ijrochi) F.I.Sh» */
+function relabelExecutor(p: string): string {
+  let replaced = false;
+  const result = p.replace(RUN_RE, (run) => {
+    if (replaced || textOf(run) !== "Instruktor") return run;
+    replaced = true;
+    return makeRun(rPrOf(run), "Instruktor (ijrochi)");
+  });
+  if (!replaced) throw templateError("в строке «Instruktor F.I.Sh» не найдено слово «Instruktor»");
+  return result;
+}
+
 /**
  * Строки «Instruktor F.I.Sh: … Imzo: ____» — своя у каждого инструктора (абзац шаблона
  * повторяется); без инструкторов — одна, с линией вместо фамилии.
@@ -427,7 +441,7 @@ function renderGroupLine(p: string, model: EmptyJournalModel): string {
  * образца он уехал бы за край строки. Поэтому абзацу задаётся позиция табуляции там, где
  * «Imzo» стоит в шаблоне, и остаётся одна табуляция: «Imzo» во всех строках на одном месте.
  */
-function renderInstructorLines(p: string, instructors: string[]): string {
+function renderInstructorLines(p: string, instructors: string[], isExecutor = false): string {
   const tabRuns = [...p.matchAll(RUN_RE)].filter((run) => run[0].includes("<w:tab/>"));
   const firstTab = tabRuns[0];
   const lastTab = tabRuns[tabRuns.length - 1];
@@ -444,8 +458,9 @@ function renderInstructorLines(p: string, instructors: string[]): string {
     instructors.length > 0
       ? instructors.map((text) => ({ text }))
       : [{ text: "________________", blank: true }];
+  const line = isExecutor ? relabelExecutor(lineTpl) : lineTpl;
   return names
-    .map((name) => fillMarkedFields(lineTpl, [name], "Instruktor F.I.Sh"))
+    .map((name) => fillMarkedFields(line, [name], "Instruktor F.I.Sh"))
     .join("");
 }
 
@@ -488,7 +503,9 @@ function renderPage(
   }
 
   const renderedPost = post.replace(PARA_RE, (p) =>
-    textOf(p).startsWith("Instruktor") ? renderInstructorLines(p, model.instructors) : p,
+    textOf(p).startsWith("Instruktor")
+      ? renderInstructorLines(p, model.instructors, model.isExecutor)
+      : p,
   );
 
   return (

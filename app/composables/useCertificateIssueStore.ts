@@ -4,6 +4,8 @@
  * отображать статус в панели уведомлений.
  */
 
+import type { CertificateNumberingMode } from "~/types/certificate";
+
 export interface CertificateIssueResult {
   studentId: string;
   studentName: string;
@@ -32,6 +34,7 @@ export interface CertificateIssueJob {
     isEligible: boolean;
   }>;
   expiryMode: "auto" | "none";
+  numberingMode: CertificateNumberingMode;
 }
 
 export const useCertificateIssueStore = () => {
@@ -156,6 +159,7 @@ export const useCertificateIssueStore = () => {
             theoryDate: job.theoryDate ?? null,
             practiceDate: job.practiceDate ?? null,
             expiryMode: job.expiryMode,
+            numberingMode: job.numberingMode,
             overrideWarnings: !student.isEligible,
           },
         });

@@ -476,6 +476,7 @@ import type {
   CertificateJournalRow,
   IssueWarning,
   CertificateJournalResponse,
+  CertificateNumberingMode,
   IssueCertificatesResponse,
 } from "~/types/certificate";
 
@@ -553,6 +554,7 @@ type IssueTemplate = Pick<CertificateTemplate, "id" | "name">;
 const templateSelectModalOpen = ref(false);
 const templateSelectRow = ref<CertificateJournalRow | null>(null);
 const pendingIssueTemplateId = ref<string | null>(null);
+const pendingNumberingMode = ref<CertificateNumberingMode>("continue");
 
 // Warnings modal
 const warningsModalOpen = ref(false);
@@ -697,7 +699,10 @@ const issueSingle = (row: CertificateJournalRow) => {
 };
 
 // Шаблон выбран — выдаём (или сначала показываем предупреждения)
-const handleTemplateSelected = (selected: IssueTemplate) => {
+const handleTemplateSelected = (
+  selected: IssueTemplate,
+  numberingMode: CertificateNumberingMode,
+) => {
   const row = templateSelectRow.value;
   templateSelectModalOpen.value = false;
   if (!row || isIssuing.value || issuingStudentId.value) return;
@@ -707,12 +712,13 @@ const handleTemplateSelected = (selected: IssueTemplate) => {
     selectedWarnings.value = row.eligibility.warnings;
     pendingIssueStudentId.value = row.student.id;
     pendingIssueTemplateId.value = selected.id;
+    pendingNumberingMode.value = numberingMode;
     warningsModalOpen.value = true;
     return;
   }
 
   issuingStudentId.value = row.student.id;
-  issueToStudents([row.student.id], false, selected.id);
+  issueToStudents([row.student.id], false, selected.id, numberingMode);
 };
 
 // Issue with warnings
@@ -725,6 +731,7 @@ const handleIssueWithWarnings = () => {
       [pendingIssueStudentId.value],
       true,
       pendingIssueTemplateId.value,
+      pendingNumberingMode.value,
     );
   }
   warningsModalOpen.value = false;
@@ -761,7 +768,10 @@ const openBulkIssueModal = (mode: "eligible" | "selected") => {
 };
 
 // Выполнить массовую выдачу с прогрессом (теперь использует глобальный store)
-const executeBulkIssue = async (selected: IssueTemplate) => {
+const executeBulkIssue = async (
+  selected: IssueTemplate,
+  numberingMode: CertificateNumberingMode,
+) => {
   // Защита от двойного вызова
   if (isIssuing.value || certIssueStore.isIssuing.value) {
     console.warn("[Certificates] executeBulkIssue уже выполняется, пропускаем");
@@ -782,6 +792,7 @@ const executeBulkIssue = async (selected: IssueTemplate) => {
     courseName: group.value.course?.name || "",
     templateId: selected.id,
     templateName: selected.name,
+    numberingMode,
     issueDate: issueDate.value ?? new Date().toISOString().split("T")[0]!,
     instructorId: selectedInstructorId.value,
     ...extendedDates.value,
@@ -838,6 +849,7 @@ const issueToStudents = async (
   studentIds: string[],
   overrideWarnings: boolean,
   templateId: string,
+  numberingMode: CertificateNumberingMode,
 ) => {
   isIssuing.value = true;
   try {
@@ -855,6 +867,7 @@ const issueToStudents = async (
             ? "auto"
             : "none",
           overrideWarnings,
+          numberingMode,
         },
       },
     );

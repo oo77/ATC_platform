@@ -3,6 +3,13 @@
  */
 
 import { executeQuery, executeTransaction } from "../utils/db";
+import {
+  isCertificateNumberReserved,
+  pickCertificateNumber,
+  reserveCertificateNumber,
+  withNumberingLock,
+  type CertificateNumberingMode,
+} from "../utils/certificateNumbering";
 import { v4 as uuidv4 } from "uuid";
 import { getAcademicHourMinutes } from "../utils/academicHours";
 import type {
@@ -394,81 +401,81 @@ export async function deleteTemplate(id: string): Promise<boolean> {
 // ============================================================================
 
 /**
- * Генерировать следующий номер сертификата
- * Проверяет существующие номера и находит первый свободный
+ * Выдать номер сертификата и забронировать его.
+ * Шаблоны с одинаковым форматом номера ведут один общий ряд.
+ * mode: "continue" — после последнего номера, "fill_gaps" — сначала пропущенные.
+ * Вызывающий обязан снять бронь (releaseCertificateNumber), когда сертификат
+ * сохранён или выдача не удалась.
  */
 export async function generateCertificateNumber(
   templateId: string,
   courseCode: string,
+  mode: CertificateNumberingMode = "continue",
 ): Promise<string> {
-  return executeTransaction(async (connection) => {
-    // Получаем шаблон и блокируем строку
-    const [template] = await connection.query<TemplateRow[]>(
-      "SELECT * FROM certificate_templates WHERE id = ? FOR UPDATE",
-      [templateId],
-    );
-
-    if (!template || template.length === 0) {
-      throw new Error("Шаблон не найден");
-    }
-
-    const tpl = template[0];
-    const format = tpl.number_format || "ATC{YY}_{CODE}_{NUM}";
-    const now = new Date();
-    const year = now.getFullYear().toString().slice(-2);
-    const fullYear = now.getFullYear().toString();
-
-    // Начинаем с last_number + 1, но будем искать первый свободный номер
-    let attemptNumber = (tpl.last_number || 0) + 1;
-    let certificateNumber = "";
-    let maxAttempts = 1000; // Защита от бесконечного цикла
-    let attempts = 0;
-
-    while (attempts < maxAttempts) {
-      const paddedNum = attemptNumber.toString().padStart(4, "0");
-
-      certificateNumber = format
-        .replace("{YY}", year)
-        .replace("{YYYY}", fullYear)
-        .replace("{CODE}", courseCode)
-        .replace("{NUM}", paddedNum);
-
-      // Проверяем, существует ли уже такой номер
-      const [existing] = await connection.query<RowDataPacket[]>(
-        "SELECT id FROM issued_certificates WHERE certificate_number = ? LIMIT 1",
-        [certificateNumber],
+  return withNumberingLock(async () => {
+    const result = await executeTransaction(async (connection) => {
+      // Получаем шаблон и блокируем строку
+      const [template] = await connection.query<TemplateRow[]>(
+        "SELECT * FROM certificate_templates WHERE id = ? FOR UPDATE",
+        [templateId],
       );
 
-      if (!existing || existing.length === 0) {
-        // Номер свободен, используем его
-        break;
+      if (!template || template.length === 0) {
+        throw new Error("Шаблон не найден");
       }
 
-      // Номер занят, пробуем следующий
-      console.log(
-        `[generateCertificateNumber] Номер ${certificateNumber} уже существует, пробуем следующий`,
+      const tpl = template[0];
+      const format = tpl.number_format || "ATC{YY}_{CODE}_{NUM}";
+
+      // Счётчик и выданные номера — по всем шаблонам этого формата
+      const [counter] = await connection.query<RowDataPacket[]>(
+        "SELECT MAX(last_number) AS last_number FROM certificate_templates WHERE number_format = ?",
+        [format],
       );
-      attemptNumber++;
-      attempts++;
-    }
-
-    if (attempts >= maxAttempts) {
-      throw new Error(
-        `Не удалось сгенерировать уникальный номер сертификата после ${maxAttempts} попыток`,
+      const [issued] = await connection.query<RowDataPacket[]>(
+        `SELECT ic.certificate_number
+         FROM issued_certificates ic
+         JOIN certificate_templates t ON t.id = ic.template_id
+         WHERE t.number_format = ?`,
+        [format],
       );
-    }
 
-    // Обновляем счётчик на найденный номер
-    await connection.query(
-      "UPDATE certificate_templates SET last_number = ?, updated_at = ? WHERE id = ?",
-      [attemptNumber, new Date(), templateId],
-    );
+      const picked = await pickCertificateNumber({
+        parts: {
+          format,
+          fullYear: new Date().getFullYear().toString(),
+          courseCode,
+        },
+        mode,
+        lastNumber: Number(counter[0]?.last_number) || 0,
+        seriesNumbers: issued.map((row) => String(row.certificate_number)),
+        isTaken: async (certificateNumber) => {
+          if (isCertificateNumberReserved(certificateNumber)) return true;
+          const [existing] = await connection.query<RowDataPacket[]>(
+            "SELECT id FROM issued_certificates WHERE certificate_number = ? LIMIT 1",
+            [certificateNumber],
+          );
+          return existing.length > 0;
+        },
+      });
 
+      // Заполнение пропуска не откатывает счётчик назад
+      if (picked.sequence > (tpl.last_number || 0)) {
+        await connection.query(
+          "UPDATE certificate_templates SET last_number = ?, updated_at = ? WHERE id = ?",
+          [picked.sequence, new Date(), templateId],
+        );
+      }
+
+      return picked;
+    });
+
+    reserveCertificateNumber(result.certificateNumber);
     console.log(
-      `[generateCertificateNumber] Сгенерирован номер: ${certificateNumber} (попыток: ${attempts + 1})`,
+      `[generateCertificateNumber] Сгенерирован номер: ${result.certificateNumber} (режим: ${mode})`,
     );
 
-    return certificateNumber;
+    return result.certificateNumber;
   });
 }
 

@@ -510,7 +510,13 @@
       loading-text="Сохранение…"
       @confirm="confirmDecide"
       @cancel="decideTarget = null"
-    />
+    >
+      <!-- При сдаче сертификат выдаётся автоматически — спрашиваем, как его нумеровать -->
+      <CertificatesNumberingChoice
+        v-if="decideTarget?.decision === 'passed' && group?.certificateTemplateId"
+        v-model="decideNumberingMode"
+      />
+    </UiConfirmModal>
 
     <!-- Удаление инструктора из группы -->
     <UiConfirmModal
@@ -618,6 +624,7 @@ const showCommissionModal = ref(false);
 const showDeleteModal = ref(false);
 
 const decideTarget = ref<{ result: any; decision: "passed" | "failed" } | null>(null);
+const decideNumberingMode = ref<"continue" | "fill_gaps">("continue");
 const deciding = ref(false);
 const instructorToRemove = ref<any>(null);
 const removingInstructor = ref(false);
@@ -927,6 +934,7 @@ const confirmRemoveCommissionMember = async () => {
 };
 
 const requestDecide = (result: any, decision: "passed" | "failed") => {
+  decideNumberingMode.value = "continue";
   decideTarget.value = { result, decision };
 };
 
@@ -937,7 +945,7 @@ const confirmDecide = async () => {
   try {
     const res = await authFetch(`/api/attestation/groups/${groupId}/instructors/${result.instructorId}/decide`, {
       method: "POST",
-      body: { decision },
+      body: { decision, numberingMode: decideNumberingMode.value },
     });
     if (res.success) {
       decideTarget.value = null;

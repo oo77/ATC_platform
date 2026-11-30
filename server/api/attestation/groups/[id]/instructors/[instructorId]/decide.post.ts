@@ -12,7 +12,11 @@ export default defineEventHandler(async (event) => {
     const instructorId = getRouterParam(event, "instructorId");
     if (!groupId || !instructorId) return { success: false, message: "Не указаны параметры" };
 
-    const body = await readBody<{ decision?: AttestationDecision; notes?: string }>(event);
+    const body = await readBody<{
+      decision?: AttestationDecision;
+      notes?: string;
+      numberingMode?: string;
+    }>(event);
     if (!body.decision || !["passed", "failed"].includes(body.decision)) {
       return { success: false, message: "Укажите решение комиссии (passed/failed)" };
     }
@@ -26,7 +30,12 @@ export default defineEventHandler(async (event) => {
     let certificateIssued = false;
     if (body.decision === "passed") {
       try {
-        const outcome = await issueAttestationCertificateIfConfigured(groupId, instructorId, context.userId);
+        const outcome = await issueAttestationCertificateIfConfigured(
+          groupId,
+          instructorId,
+          context.userId,
+          body.numberingMode === "fill_gaps" ? "fill_gaps" : "continue",
+        );
         certificateIssued = outcome.issued;
       } catch (certError) {
         // Не блокируем решение комиссии, если выдача сертификата не удалась

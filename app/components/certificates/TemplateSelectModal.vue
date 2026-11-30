@@ -17,6 +17,8 @@
       :standard-template="standardTemplate"
     />
 
+    <CertificatesNumberingChoice v-model="numberingMode" class="mt-4" />
+
     <template #footer>
       <div class="flex justify-end gap-3">
         <UiButton variant="outline" @click="emit('close')"> Отмена </UiButton>
@@ -46,11 +48,14 @@
 </template>
 
 <script setup lang="ts">
-import type { CertificateTemplate } from "~/types/certificate";
+import type {
+  CertificateNumberingMode,
+  CertificateTemplate,
+} from "~/types/certificate";
 
 type TemplateChoiceValue = Pick<CertificateTemplate, "id" | "name">;
 
-defineProps<{
+const props = defineProps<{
   isOpen: boolean;
   student: { id: string; fullName: string } | null;
   /** Шаблон, прикреплённый к программе (курсу) */
@@ -59,13 +64,22 @@ defineProps<{
 
 const emit = defineEmits<{
   close: [];
-  confirm: [template: TemplateChoiceValue];
+  confirm: [template: TemplateChoiceValue, numberingMode: CertificateNumberingMode];
 }>();
 
 const selectedTemplate = ref<TemplateChoiceValue | null>(null);
 
+const numberingMode = ref<CertificateNumberingMode>("continue");
+// При каждом открытии — вариант по умолчанию
+watch(
+  () => props.isOpen,
+  (open) => {
+    if (open) numberingMode.value = "continue";
+  },
+);
+
 const handleConfirm = () => {
   if (!selectedTemplate.value) return;
-  emit("confirm", selectedTemplate.value);
+  emit("confirm", selectedTemplate.value, numberingMode.value);
 };
 </script>

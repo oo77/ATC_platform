@@ -52,6 +52,20 @@
         </label>
       </div>
 
+      <label class="flex items-start gap-3 cursor-pointer">
+        <input
+          v-model="isExecutor"
+          type="checkbox"
+          class="mt-0.5 w-5 h-5 shrink-0 rounded border-gray-300 text-primary focus:ring-primary dark:border-strokedark dark:bg-boxdark"
+        />
+        <span class="text-sm font-medium text-slate-700 dark:text-slate-200">
+          Исполнитель
+          <span class="block text-xs font-normal text-slate-500">
+            «Instruktor (ijrochi) F.I.Sh» в строке подписи
+          </span>
+        </span>
+      </label>
+
       <div class="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
         <UiButton type="button" variant="outline" @click="$emit('close')">
           Отмена
@@ -100,7 +114,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   close: [];
-  submit: [options: { format: JournalFormat; instructorIds: string[] }];
+  submit: [options: { format: JournalFormat; instructorIds: string[]; isExecutor: boolean }];
 }>();
 
 const { authFetch } = useAuthFetch();
@@ -112,6 +126,8 @@ const loadFailed = ref(false);
 // при повторном скачивании (например, в другом формате) галочки остаются как были
 const selectedIds = ref<string[]>([]);
 const knownIds = ref<string[]>([]);
+// «Instruktor (ijrochi) F.I.Sh» в строке подписи
+const isExecutor = ref(false);
 const pendingFormat = ref<JournalFormat | null>(null);
 
 const canDownload = computed(() => !loadingInstructors.value && !loadFailed.value);
@@ -147,6 +163,6 @@ watch(
 
 const download = (format: JournalFormat) => {
   pendingFormat.value = format;
-  emit("submit", { format, instructorIds: selectedIds.value });
+  emit("submit", { format, instructorIds: selectedIds.value, isExecutor: isExecutor.value });
 };
 </script>

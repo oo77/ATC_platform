@@ -78,6 +78,7 @@ export default defineEventHandler(async (event) => {
         verificationUrl: "https://atc.uz/verify/ATC24_IT_0001",
         theoryDate: "2024-12-02",
         practiceDate: "2024-12-10",
+        expiryDate: new Date(new Date().setFullYear(new Date().getFullYear() + 1)),
       },
     };
 

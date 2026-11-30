@@ -9,6 +9,7 @@
  *    своя строка «Instruktor F.I.Sh: … Imzo: ____» (список для выбора —
  *    GET /api/groups/:id/empty-journal-instructors); не задан или пуст — одна строка
  *    с линией для рукописного ввода
+ *  - executor=1 — в этих строках «Instruktor (ijrochi) F.I.Sh» вместо «Instruktor F.I.Sh»
  *
  * Доступ: как к странице группы — GROUPS_VIEW_ALL / GROUPS_VIEW_OWN (инструктор — только своя группа).
  */
@@ -101,6 +102,8 @@ export default defineEventHandler(async (event) => {
         message: "В группе нет слушателей",
       });
     }
+
+    model.isExecutor = getQuery(event).executor === "1";
 
     const buffer =
       format === "pdf"

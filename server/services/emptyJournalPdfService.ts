@@ -538,7 +538,8 @@ async function loadFonts(doc: PDFDocument): Promise<Fonts> {
  * одна, с линией вместо фамилии. «Imzo» во всех строках стоит на десятом стандартном шаге
  * табуляции, как в шаблоне.
  */
-function drawInstructorLines(ctx: Ctx, instructors: string[]) {
+function drawInstructorLines(ctx: Ctx, instructors: string[], isExecutor = false) {
+  const label = isExecutor ? "Instruktor (ijrochi) F.I.Sh: " : "Instruktor F.I.Sh: ";
   const names: Piece[] =
     instructors.length > 0
       ? instructors.map((text) => ({ text, underline: true }))
@@ -551,7 +552,7 @@ function drawInstructorLines(ctx: Ctx, instructors: string[]) {
   for (const name of names) {
     if (ctx.y + CELL_LINE > PAGE_BOTTOM) newPage(ctx);
     const baseline = ctx.y + ASCENT * BODY_SIZE;
-    drawPieces(ctx, [{ text: "Instruktor F.I.Sh: " }, name], tw(142), baseline);
+    drawPieces(ctx, [{ text: label }, name], tw(142), baseline);
     drawPieces(
       ctx,
       [{ text: "  ", bold: true }, { text: "Imzo: " }, { text: "________________" }],
@@ -587,7 +588,7 @@ export async function renderEmptyJournalPdf(model: EmptyJournalModel): Promise<B
 
     drawTableHead(ctx, pageDates);
     model.students.forEach((name, i) => drawStudentRow(ctx, i + 1, name));
-    drawInstructorLines(ctx, model.instructors);
+    drawInstructorLines(ctx, model.instructors, model.isExecutor);
   });
 
   return Buffer.from(await doc.save());

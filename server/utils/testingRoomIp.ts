@@ -42,7 +42,9 @@ export function resolveClientIp(
   getHeaderValue: (name: string) => string | null | undefined,
 ): string {
   const remote = normalizeIp(remoteAddress);
-  if (isLoopbackIp(remote)) {
+  // Пустой адрес — соединение пришло по unix-сокету от локального прокси (так
+  // работает `npm run dev`: Nuxt проксирует запросы в воркер) — это то же, что loopback
+  if (!remote || isLoopbackIp(remote)) {
     const hops = Math.max(0, parseInt(process.env.TRUST_PROXY_HOPS ?? "1", 10) || 0);
     const header = hops > 0 ? getHeaderValue("x-forwarded-for") : null;
     if (header) {

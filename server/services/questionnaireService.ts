@@ -13,9 +13,11 @@
  *  - «O'qitish davri / Период обучения» — первый и последний день обучения группы;
  *  - «O'qituvchi-instruktorning F.I.Sh. / Ф.И.О. Инструктора» — инструктор, выбранный при
  *    скачивании: латиницей и на русском (full_name_ru; не заполнено — латиницей);
- *    без инструктора остаётся пустым;
- *  - «O'qitilgan fan / modul / Преподаваемая дисциплина» — всегда «Aviatsiya xavfsizligi /
- *    Авиационная безопасность»;
+ *    без инструктора остаётся пустым. С отметкой «исполнитель» (isExecutor) подписи этой строки —
+ *    «O'qituvchi-instruktorning (ijrochi) F.I.Sh. /
+ *    Ф.И.О. Инструктора-преподавателя (исполнитель)»;
+ *  - «O'qitilgan fan / modul / Преподаваемая дисциплина» — на двух языках; по умолчанию
+ *    «Aviatsiya xavfsizligi / Авиационная безопасность», можно изменить перед скачиванием;
  *  - «O'qitish joyi / Место проведения» и «To'ldirilgan sana / Дата заполнения» —
  *    вводит пользователь перед скачиванием (место — на двух языках).
  *
@@ -67,6 +69,11 @@ export interface QuestionnaireInput {
   filledDate: string;
   /** null — поле остаётся пустым */
   instructor: QuestionnaireInstructor | null;
+  /** Подписи строки инструктора — с пометкой «(ijrochi) / (исполнитель)» */
+  isExecutor?: boolean;
+  /** Преподаваемая дисциплина; не задана — «Авиационная безопасность» на своём языке */
+  disciplineUz?: string;
+  disciplineRu?: string;
 }
 
 export interface QuestionnaireInstructor {
@@ -192,6 +199,19 @@ const textOf = (xml: string) => Array.from(xml.matchAll(TEXT_RE), (m) => m[1]).j
 
 const valueRun = (text: string, props: string) =>
   `<w:r>${props}<w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r>`;
+
+/**
+ * Новый текст подписи: он целиком в первом ране с текстом (формат этого рана), остальные
+ * раны подписи пустеют
+ */
+function replaceLabel(p: string, label: string): string {
+  let written = false;
+  return p.replace(TEXT_RE, () => {
+    const text = written ? "" : escapeXml(label);
+    written = true;
+    return `<w:t xml:space="preserve">${text}</w:t>`;
+  });
+}
 
 /** Заменяет абзац, текст которого начинается с label, результатом fn */
 function mapParagraph(xml: string, label: string, fn: (p: string) => string): string {
@@ -321,15 +341,35 @@ export async function renderQuestionnaireDocx(
     replaceBlank(p, "«___»", dateRu(input.filledDate), RU_VALUE_PROPS),
   );
 
-  if (input.instructor) {
-    const { uz: nameUz, ru: nameRu } = input.instructor;
-    uz("O'qituvchi-instruktorning F.I.Sh.:", (p) => appendValue(p, nameUz, UZ_VALUE_PROPS));
-    uz("Ф.И.О. Инструктора-преподавателя:", (p) => appendValue(p, nameRu, RU_VALUE_PROPS));
-  }
+  // Строка инструктора: подпись (обычная или «исполнитель») и, если он выбран, его ФИО
+  const instructorLine = (
+    label: string,
+    executorLabel: string,
+    name: string | undefined,
+    props: string,
+  ) =>
+    uz(label, (p) => {
+      const labelled = input.isExecutor ? replaceLabel(p, executorLabel) : p;
+      return name ? appendValue(labelled, name, props) : labelled;
+    });
+  instructorLine(
+    "O'qituvchi-instruktorning F.I.Sh.:",
+    "O'qituvchi-instruktorning (ijrochi) F.I.Sh.:",
+    input.instructor?.uz,
+    UZ_VALUE_PROPS,
+  );
+  instructorLine(
+    "Ф.И.О. Инструктора-преподавателя:",
+    "Ф.И.О. Инструктора-преподавателя (исполнитель):",
+    input.instructor?.ru,
+    RU_VALUE_PROPS,
+  );
 
-  uz("O'qitilgan fan / modul:", (p) => appendValue(p, DISCIPLINE_UZ, UZ_VALUE_PROPS));
+  uz("O'qitilgan fan / modul:", (p) =>
+    appendValue(p, input.disciplineUz || DISCIPLINE_UZ, UZ_VALUE_PROPS),
+  );
   uz("Преподаваемая дисциплина / модуль:", (p) =>
-    appendValue(p, DISCIPLINE_RU, RU_VALUE_PROPS),
+    appendValue(p, input.disciplineRu || DISCIPLINE_RU, RU_VALUE_PROPS),
   );
 
   zip.file("word/document.xml", fitToTwoPages(xml.replace(table, () => filled)));

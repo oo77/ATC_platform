@@ -109,6 +109,40 @@
           class="w-full rounded-lg border border-stroke bg-transparent py-3 px-4 outline-none focus:border-primary dark:border-strokedark dark:bg-meta-4 dark:focus:border-primary"
         />
       </div>
+
+      <!-- Подписи под таблицей -->
+      <div
+        v-for="block in signatureBlocks"
+        :key="block.key"
+        class="space-y-3"
+      >
+        <div class="flex items-center justify-between">
+          <p class="text-sm font-medium text-gray-700 dark:text-gray-300">
+            {{ block.title }}
+          </p>
+          <button
+            type="button"
+            class="text-primary hover:underline text-xs"
+            @click="resetSignature(block.key)"
+          >
+            по умолчанию
+          </button>
+        </div>
+        <input
+          v-model="signatures[block.key].position"
+          type="text"
+          maxlength="200"
+          placeholder="Должность"
+          class="w-full rounded-lg border border-stroke bg-transparent py-3 px-4 outline-none focus:border-primary dark:border-strokedark dark:bg-meta-4 dark:focus:border-primary"
+        />
+        <input
+          v-model="signatures[block.key].name"
+          type="text"
+          maxlength="100"
+          placeholder="Фамилия И.О."
+          class="w-full rounded-lg border border-stroke bg-transparent py-3 px-4 outline-none focus:border-primary dark:border-strokedark dark:bg-meta-4 dark:focus:border-primary"
+        />
+      </div>
     </div>
 
     <template #footer>
@@ -190,9 +224,42 @@ const STORAGE_KEY = "schedule-export-approver";
 const DEFAULT_POSITION = "Директор ООО «Airports Training Center»";
 const DEFAULT_NAME = "Мусаев О.М.";
 
+type SignatureKey = "agreed" | "prepared";
+interface Signature {
+  position: string;
+  name: string;
+}
+
+/** Подписи под таблицей по умолчанию */
+const DEFAULT_SIGNATURES: Record<SignatureKey, Signature> = {
+  agreed: {
+    position:
+      'Ведущий специалист отдела по организации обучения и повышения квалификации персонала АО "Uzbekistan Airports"',
+    name: "Абдурахимов О.У.",
+  },
+  prepared: {
+    position:
+      'Специалист отдела по организации обучения ООО "Airports Training Center"',
+    name: "Садиров И.Р.",
+  },
+};
+
+const signatureBlocks: Array<{ key: SignatureKey; title: string }> = [
+  { key: "agreed", title: "Согласовано" },
+  { key: "prepared", title: "Исполнитель / подготовил" },
+];
+
 const date = ref("");
 const approverPosition = ref(DEFAULT_POSITION);
 const approverName = ref(DEFAULT_NAME);
+const signatures = reactive<Record<SignatureKey, Signature>>({
+  agreed: { ...DEFAULT_SIGNATURES.agreed },
+  prepared: { ...DEFAULT_SIGNATURES.prepared },
+});
+
+const resetSignature = (key: SignatureKey) => {
+  signatures[key] = { ...DEFAULT_SIGNATURES[key] };
+};
 const exporting = ref(false);
 
 const MONTHS_GENITIVE = [
@@ -255,7 +322,7 @@ const setToday = () => {
   date.value = formatDateOnly(new Date());
 };
 
-// Подпись утверждающего запоминаем в браузере
+// Подпись утверждающего и подписи под таблицей запоминаем в браузере
 const loadApprover = () => {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -266,6 +333,15 @@ const loadApprover = () => {
     }
     if (typeof saved.name === "string" && saved.name.trim()) {
       approverName.value = saved.name;
+    }
+    for (const { key } of signatureBlocks) {
+      const s = saved[key];
+      if (s && typeof s.position === "string" && s.position.trim()) {
+        signatures[key].position = s.position;
+      }
+      if (s && typeof s.name === "string" && s.name.trim()) {
+        signatures[key].name = s.name;
+      }
     }
   } catch {
     // localStorage недоступен — остаются значения по умолчанию
@@ -279,6 +355,8 @@ const saveApprover = () => {
       JSON.stringify({
         position: approverPosition.value,
         name: approverName.value,
+        agreed: { ...signatures.agreed },
+        prepared: { ...signatures.prepared },
       }),
     );
   } catch {
@@ -304,6 +382,10 @@ const download = async () => {
       date: formatDateOnly(week.value.start),
       approverPosition: approverPosition.value.trim(),
       approverName: approverName.value.trim(),
+      agreedPosition: signatures.agreed.position.trim(),
+      agreedName: signatures.agreed.name.trim(),
+      preparedPosition: signatures.prepared.position.trim(),
+      preparedName: signatures.prepared.name.trim(),
     });
 
     const blob = await authFetch<Blob>(

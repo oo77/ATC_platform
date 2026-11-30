@@ -2,12 +2,14 @@
  * POST /api/groups/:id/questionnaire
  * «Обезличенный вопросник» (SHAXSI KOʻRSATILMAGAN SOʻROVNOMA) — Word по образцу
  * (server/assets/templates/questionnaire-template.docx): название программы, номер группы,
- * число слушателей, период обучения и дисциплина подставляются из базы.
+ * число слушателей и период обучения подставляются из базы.
  *
  * В теле запроса — то, что пользователь вводит перед скачиванием: место проведения на
  * узбекском и русском (placeUz, placeRu), дата заполнения (filledDate, ГГГГ-ММ-ДД) и,
  * по желанию, инструктор из расписания группы (instructorId, см.
- * GET /api/groups/:id/empty-journal-instructors).
+ * GET /api/groups/:id/empty-journal-instructors); isExecutor — подписать строку инструктора
+ * «(ijrochi) / (исполнитель)»; disciplineUz, disciplineRu — преподаваемая дисциплина, если
+ * нужна не «Aviatsiya xavfsizligi / Авиационная безопасность».
  *
  * Доступ: как к странице группы — GROUPS_VIEW_ALL / GROUPS_VIEW_OWN (инструктор — только своя группа).
  */
@@ -52,6 +54,9 @@ const questionnaireSchema = z.object({
     .regex(/^\d{4}-\d{2}-\d{2}$/, "Укажите дату заполнения")
     .refine(isCalendarDate, "Укажите дату заполнения"),
   instructorId: z.string().nullish(),
+  isExecutor: z.boolean().optional(),
+  disciplineUz: text("Дисциплина (узбекский)", 200).optional(),
+  disciplineRu: text("Дисциплина (русский)", 200).optional(),
 });
 
 export default defineEventHandler(async (event) => {
@@ -121,6 +126,9 @@ export default defineEventHandler(async (event) => {
       placeRu: form.data.placeRu,
       filledDate: form.data.filledDate,
       instructor,
+      isExecutor: form.data.isExecutor,
+      disciplineUz: form.data.disciplineUz,
+      disciplineRu: form.data.disciplineRu,
     });
 
     const fileName = `Savolnoma_${sanitizeFilename(group.groupCode)}.docx`;

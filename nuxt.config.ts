@@ -41,7 +41,26 @@ export default defineNuxtConfig({
     },
   },
 
-  modules: ["nuxt-icon"],
+  modules: [
+    "nuxt-icon",
+    // Только dev: WebSocket класса тестирования идёт через dev-прокси Nitro. Если компьютер
+    // оборвал соединение (закрыли браузер, пропал Wi-Fi), прокси бросает необработанный
+    // ECONNRESET, и Nuxt перезапускает/останавливает весь dev-сервер у всех 20 компьютеров.
+    // В production (node .output / PM2) прокси нет, там это не происходит.
+    (_options: unknown, nuxt: { options: { dev?: boolean } }) => {
+      if (!nuxt.options.dev) return;
+      const g = globalThis as { __atcSocketResetGuard?: boolean };
+      if (g.__atcSocketResetGuard) return;
+      g.__atcSocketResetGuard = true;
+      const benign = new Set(["ECONNRESET", "EPIPE", "ECONNABORTED"]);
+      const originalEmit = process.emit.bind(process) as (event: string | symbol, ...args: unknown[]) => boolean;
+      (process as { emit: unknown }).emit = (event: string | symbol, ...args: unknown[]) => {
+        const reason = args[0] as { code?: string } | undefined;
+        if (event === "unhandledRejection" && reason?.code && benign.has(reason.code)) return true;
+        return originalEmit(event, ...args);
+      };
+    },
+  ],
 
   app: {
     head: {

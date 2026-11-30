@@ -138,6 +138,11 @@ export const AVAILABLE_VARIABLES: {
     label: "Дата проведения практического занятия",
     placeholder: "17.11.2026",
   },
+  {
+    key: "certificate.expiryDate",
+    label: "Срок действия (до)",
+    placeholder: "24.11.2027",
+  },
   // Инструктор
   {
     key: "instructor.fullName",

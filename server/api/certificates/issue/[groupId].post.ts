@@ -25,6 +25,10 @@ import {
   resolveVariable,
   type VariableContext,
 } from "../../../utils/pdfGenerator";
+import {
+  CERTIFICATE_NUMBERING_MODES,
+  releaseCertificateNumber,
+} from "../../../utils/certificateNumbering";
 import { logActivity } from "../../../utils/activityLogger";
 import { executeQuery } from "../../../utils/db";
 import type { RowDataPacket } from "mysql2/promise";
@@ -61,6 +65,11 @@ const issueSchema = z.object({
   // Расширенные функции: необязательные даты (YYYY-MM-DD), пусто — пустая строка в шаблоне
   theoryDate: optionalInputDate,
   practiceDate: optionalInputDate,
+  // Как выбирать номер: после последнего или сначала пропущенные
+  numberingMode: z
+    .enum(CERTIFICATE_NUMBERING_MODES)
+    .optional()
+    .default("continue"),
 });
 
 // Директория для генерируемых файлов
@@ -188,6 +197,7 @@ export default defineEventHandler(async (event) => {
     const userId = event.context.user?.id;
 
     for (const studentId of validated.studentIds) {
+      let reservedNumber: string | null = null;
       try {
         // Проверяем, нет ли уже сертификата
         const existing = await getStudentCertificateInGroup(studentId, groupId);
@@ -239,7 +249,35 @@ export default defineEventHandler(async (event) => {
         const certificateNumber = await generateCertificateNumber(
           template.id,
           courseCode,
+          validated.numberingMode,
         );
+        reservedNumber = certificateNumber;
+
+        // Срок действия — до генерации PDF: шаблон может его печатать
+        let expiryDate: Date | null = null;
+
+        switch (validated.expiryMode) {
+          case "custom":
+            // Пользователь указал конкретную дату
+            if (validated.expiryDate) {
+              expiryDate = new Date(validated.expiryDate);
+            }
+            break;
+          case "none":
+            // Бессрочный сертификат
+            expiryDate = null;
+            break;
+          case "auto":
+          default:
+            // Автоматический расчёт из настроек курса
+            if (group.course?.certificateValidityMonths) {
+              expiryDate = new Date(issueDate);
+              expiryDate.setMonth(
+                expiryDate.getMonth() + group.course.certificateValidityMonths,
+              );
+            }
+            break;
+        }
 
         // Подготавливаем контекст для генерации PDF
         const context: VariableContext = {
@@ -277,6 +315,7 @@ export default defineEventHandler(async (event) => {
             }/verify/${certificateNumber}`,
             theoryDate: validated.theoryDate || null,
             practiceDate: validated.practiceDate || null,
+            expiryDate,
           },
           instructor,
         };
@@ -295,32 +334,6 @@ export default defineEventHandler(async (event) => {
         });
 
         const pdfUrl = `/storage/Certificates/${pdfFilename}`;
-
-        // Вычисляем срок действия сертификата
-        let expiryDate: Date | null = null;
-
-        switch (validated.expiryMode) {
-          case "custom":
-            // Пользователь указал конкретную дату
-            if (validated.expiryDate) {
-              expiryDate = new Date(validated.expiryDate);
-            }
-            break;
-          case "none":
-            // Бессрочный сертификат
-            expiryDate = null;
-            break;
-          case "auto":
-          default:
-            // Автоматический расчёт из настроек курса
-            if (group.course?.certificateValidityMonths) {
-              expiryDate = new Date(issueDate);
-              expiryDate.setMonth(
-                expiryDate.getMonth() + group.course.certificateValidityMonths,
-              );
-            }
-            break;
-        }
 
         // Создаём или переиздаём сертификат
         let certificate;
@@ -415,6 +428,9 @@ export default defineEventHandler(async (event) => {
           success: false,
           error: studentError.message || "Ошибка выдачи сертификата",
         });
+      } finally {
+        // Сертификат уже в базе (или не создан) — бронь номера больше не нужна
+        if (reservedNumber) await releaseCertificateNumber(reservedNumber);
       }
     }
 

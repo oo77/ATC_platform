@@ -43,6 +43,7 @@ export type VariableSource =
   | "certificate.issueDateEn" // "November 18, 2026"
   | "certificate.theoryDate" // Дата теоретического обучения (расширенные функции выдачи)
   | "certificate.practiceDate" // Дата практического занятия (расширенные функции выдачи)
+  | "certificate.expiryDate" // Срок действия ДД.ММ.ГГГГ (бессрочный — пусто)
   // Данные инструктора
   | "instructor.fullName"
   | "instructor.shortName" // Петров П.П. / Petrov P.P. (устаревшее: RU / UZ одной строкой)

@@ -44,6 +44,7 @@ export default defineEventHandler(async (event) => {
     { value: 'certificate.issueDateEn', label: 'Дата выдачи (англ., November 18, 2026)', group: 'Сертификат' },
     { value: 'certificate.theoryDate', label: 'Дата теоретического обучения', group: 'Сертификат' },
     { value: 'certificate.practiceDate', label: 'Дата проведения практического занятия', group: 'Сертификат' },
+    { value: 'certificate.expiryDate', label: 'Срок действия (ДД.ММ.ГГГГ)', group: 'Сертификат' },
   ];
 
   // Группируем по категориям

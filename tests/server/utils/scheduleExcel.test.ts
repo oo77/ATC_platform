@@ -6,6 +6,11 @@ import {
   formatMinutes,
   isMixedPair,
   shortPersonName,
+  abbreviateAviation,
+  abbreviateDiscipline,
+  eventKindCell,
+  compareLocations,
+  formatShortDate,
   type ExcelPeriod,
 } from "../../../server/utils/scheduleExcel";
 import { latinToCyrillic } from "../../../shared/utils/latinToCyrillic";
@@ -25,6 +30,14 @@ const ev = (id: string, discipline: string, eventType: string) =>
   ({ id, title: discipline, discipline: { id: discipline, name: discipline }, eventType }) as any;
 
 describe("computeHourSpans", () => {
+  it("занятие кончается на 5 часу (перед обедом) — после обеда всё равно с 14:00", () => {
+    expect(render([], [3])).toContain("5:12:00-12:45 6:12:45-13:25 7:14:00-14:40 8:14:40-15:20 9:15:30-16:10");
+  });
+
+  it("смешанная пара перед обедом не сдвигает время после обеда", () => {
+    expect(render([3])).toContain("5:12:00-12:45 6:12:50-13:35 7:14:00-14:40");
+  });
+
   it("обычные пары — по сетке 40 минут", () => {
     expect(render([])).toContain("7:14:00-14:40 8:14:40-15:20 9:15:30-16:10 10:16:10-16:50");
   });
@@ -43,8 +56,8 @@ describe("computeHourSpans", () => {
     expect(r).toContain("9:15:35-16:15");
   });
 
-  it("занятие кончается на 3 часу: 10:30-11:15, 4 час 11:15-11:55, следующие пары +5 минут", () => {
-    expect(render([], [2])).toContain("3:10:30-11:15 4:11:15-11:55 5:12:05-12:45 6:12:45-13:25 7:14:05-14:45 8:14:45-15:25");
+  it("занятие кончается на 3 часу: 10:30-11:15, 4 час 11:15-11:55, пары до обеда +5 минут, после обеда — с 14:00", () => {
+    expect(render([], [2])).toContain("3:10:30-11:15 4:11:15-11:55 5:12:05-12:45 6:12:45-13:25 7:14:00-14:40 8:14:40-15:20");
   });
 });
 
@@ -117,5 +130,50 @@ describe("assignGroupColors", () => {
     const colors = assignGroupColors([["a", null, "b"], ["c", null, "d"]], 2);
     expect(colors.get("a")).not.toBe(colors.get("b"));
     expect(colors.get("c")).not.toBe(colors.get("d"));
+  });
+});
+
+describe("порядок мест проведения", () => {
+  it("ATC 203, 205, 317, 202, 215 — первыми, остальные по алфавиту", () => {
+    const names = ["AP Andijon", "ATC 202", "Cargo Tashkent", "ATC 215", "ATC 317 (ВК-14)", "ATC 205", "ATC 203", "Без аудитории"];
+    expect([...names].sort(compareLocations)).toEqual([
+      "ATC 203", "ATC 205", "ATC 317 (ВК-14)", "ATC 202", "ATC 215", "AP Andijon", "Cargo Tashkent", "Без аудитории",
+    ]);
+  });
+  it("кириллическое «АТС» и номер с другим хвостом цифр не путаются", () => {
+    expect(["ATC 2031", "АТС 203"].sort(compareLocations)).toEqual(["АТС 203", "ATC 2031"]);
+  });
+});
+
+describe("abbreviateAviation", () => {
+  it("любая форма «Авиационн…» → «Авиа»", () => {
+    expect(abbreviateAviation("Авиационная безопасность")).toBe("Авиа безопасность");
+    expect(abbreviateAviation("Подготовка авиационных специалистов")).toBe("Подготовка авиа специалистов");
+    expect(abbreviateAviation("Авиационно-спасательные работы")).toBe("Авиа-спасательные работы");
+    expect(abbreviateAviation("АВИАЦИОННЫЕ перевозки")).toBe("АВИА перевозки");
+    expect(abbreviateAviation("Авиация общего назначения")).toBe("Авиация общего назначения");
+  });
+});
+
+describe("formatShortDate", () => {
+  it("23.11.2026 → «23 Ноя.»", () => {
+    expect(formatShortDate(new Date(2026, 10, 23))).toBe("23 Ноя.");
+    expect(formatShortDate(new Date(2026, 0, 5))).toBe("5 Янв.");
+  });
+});
+
+describe("abbreviateDiscipline", () => {
+  it("«Эксплуатационн…» → «Экспл-н…»", () => {
+    expect(abbreviateDiscipline("Обеспечение эксплуатационной безопасности")).toBe("Обеспечение экспл-ной безопасности");
+    expect(abbreviateDiscipline("ЭКСПЛУАТАЦИОННЫЕ требования")).toBe("ЭКСПЛ-НЫЕ требования");
+    expect(abbreviateDiscipline("Эксплуатационная авиационная техника")).toBe("Экспл-ная авиа техника");
+  });
+});
+
+describe("eventKindCell", () => {
+  it("экзамен в ATC 317 — «Э КТ», в других аудиториях — «Э»", () => {
+    expect(eventKindCell("assessment", "ATC 317 (ПК-14)")).toBe("Э КТ");
+    expect(eventKindCell("assessment", "ATC 203")).toBe("Э");
+    expect(eventKindCell("theory", "ATC 317 (ПК-14)")).toBe(eventKindCell("theory", "ATC 203"));
   });
 });

@@ -76,6 +76,8 @@ export interface VariableContext {
     /** Расширенные функции выдачи: даты в формате YYYY-MM-DD, не заданы — пустая строка */
     theoryDate?: string | null;
     practiceDate?: string | null;
+    /** Срок действия; null — бессрочный (переменная пустая) */
+    expiryDate?: Date | string | null;
   };
   instructor?: {
     id: string;
@@ -450,6 +452,14 @@ async function getFallbackFont(
   return null;
 }
 
+/**
+ * Шрифты, которые встраиваются целиком. У Inter, который сейчас отдаёт
+ * Google Fonts, fontkit при урезании до нужных символов теряет большинство
+ * букв: «ABDURAXMANOV» печатается как «U O». Целиком шрифт рисуется верно
+ * (PDF тяжелее примерно на 300 КБ).
+ */
+const FONTS_WITHOUT_SUBSET = new Set(["Inter"]);
+
 // Кэш шрифтов на один PDF: шрифт встраивается один раз, а не на каждый текстовый элемент
 const embeddedFontCache = new WeakMap<PDFDocument, Map<string, PDFFont>>();
 
@@ -513,6 +523,20 @@ async function loadEmbeddedFont(
   };
 
   if (standardFonts[fontFamily]) {
+    // Сначала системный TTF (Windows): в нём есть кириллица и узбекские ʻ/‘,
+    // которых нет в WinAnsi — иначе такие имена роняют генерацию PDF.
+    // Начертания в WINDOWS_FONT_MAP только прямые, курсив — стандартным шрифтом.
+    if (!isItalic && WINDOWS_FONT_MAP[fontFamily]) {
+      const ttf = await fetchFontBytes(fontFamily, weight);
+      if (ttf) {
+        pdfDoc.registerFontkit(fontkit);
+        try {
+          return await pdfDoc.embedFont(ttf, { subset: true });
+        } catch {
+          /* ниже — стандартный шрифт */
+        }
+      }
+    }
     return pdfDoc.embedFont(standardFonts[fontFamily]);
   }
 
@@ -521,7 +545,9 @@ async function loadEmbeddedFont(
   const fontBytes = await fetchFontBytes(fontFamily, weight);
   if (fontBytes) {
     try {
-      return await pdfDoc.embedFont(fontBytes, { subset: true });
+      return await pdfDoc.embedFont(fontBytes, {
+        subset: !FONTS_WITHOUT_SUBSET.has(fontFamily),
+      });
     } catch {
       console.warn(
         `[pdfGenerator] Failed to embed font ${fontFamily}, trying Roboto fallback`,
@@ -620,6 +646,8 @@ export function resolveVariable(
       return formatInputDate(certificate.theoryDate);
     case "certificate.practiceDate":
       return formatInputDate(certificate.practiceDate);
+    case "certificate.expiryDate":
+      return certificate.expiryDate ? formatDate(certificate.expiryDate) : "";
     case "instructor.fullName":
       return context.instructor?.fullName || "";
     case "instructor.shortName": {
@@ -930,6 +958,36 @@ function rotatedOrigin(
 }
 
 /**
+ * Высота над базовой линией (ascent) и под ней (descent, положительное)
+ * для шрифта и кегля — те же метрики, по которым браузер ставит строку.
+ * font.heightAtSize(size, { descender: false }) для TTF-шрифтов врёт:
+ * pdf-lib вычитает descent в единицах шрифта без масштабирования.
+ */
+function fontVerticalMetrics(
+  font: PDFFont,
+  size: number,
+): { ascent: number; descent: number } {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const src = (font as any).embedder?.font;
+  if (src && typeof src.unitsPerEm === "number" && src.ascent) {
+    // Встроенный TTF/OTF (fontkit)
+    return {
+      ascent: (src.ascent / src.unitsPerEm) * size,
+      descent: (Math.abs(src.descent || 0) / src.unitsPerEm) * size,
+    };
+  }
+  if (src && typeof src.Ascender === "number") {
+    // Стандартный шрифт PDF (метрики AFM на 1000 единиц)
+    return {
+      ascent: (src.Ascender / 1000) * size,
+      descent: (Math.abs(src.Descender || 0) / 1000) * size,
+    };
+  }
+  const full = font.heightAtSize(size);
+  return { ascent: full * 0.8, descent: full * 0.2 };
+}
+
+/**
  * Рисует один элемент шаблона на странице
  */
 async function drawElement(
@@ -978,7 +1036,22 @@ async function drawElement(
         el.fontWeight,
         el.fontStyle,
       );
-      const fontSize = el.fontSize;
+      let fontSize = el.fontSize;
+      // Переменная в блоке высотой в одну строку (ФИО, номер) не должна
+      // переноситься на вторую строку и наезжать на соседние элементы:
+      // длинное значение уменьшаем, пока оно не влезет по ширине
+      if (
+        element.type === "variable" &&
+        !text.includes("\n") &&
+        h < 2 * (el.lineHeight as number) * fontSize
+      ) {
+        try {
+          const full = font.widthOfTextAtSize(text, fontSize);
+          if (full > w) fontSize = Math.floor(fontSize * (w / full) * 10) / 10;
+        } catch {
+          // символа нет в шрифте — оставляем размер как есть
+        }
+      }
       const c = parseCssColor(el.color);
       const lineH = (el.lineHeight as number) * fontSize;
       const textAlign = el.textAlign || "left";
@@ -1048,9 +1121,15 @@ async function drawElement(
       }
 
       // ── Вычисляем стартовую Y с учётом количества строк ───────
-      // Вертикально центрируем весь блок текста внутри элемента
-      const totalTextHeight = lines.length * lineH - (lineH - fontSize);
-      let currentY = y + h / 2 + totalTextHeight / 2 - fontSize;
+      // Вертикально центрируем весь блок текста внутри элемента — так же,
+      // как редактор (CSS flex + line-height): блок из N строк высотой lineH
+      // по центру, в каждой строке базовая линия на lineH/2 + (ascent − descent)/2
+      // от её верха. Раньше считали от кегля (fontSize/2), и в PDF текст
+      // стоял ниже, чем в редакторе, на ~0.16 кегля.
+      const { ascent, descent } = fontVerticalMetrics(font, fontSize);
+      const totalTextHeight = lines.length * lineH;
+      let currentY =
+        y + h / 2 + totalTextHeight / 2 - lineH / 2 - (ascent - descent) / 2;
 
       // ── Рисуем каждую строку с правильным x ───────────────────
       for (const lineInfo of lines) {
@@ -1462,7 +1541,8 @@ async function elementToHtml(
         !el.fillColor || el.fillColor === "transparent" ? "none" : el.fillColor;
       const sw = el.strokeWidth || 0;
       const stroke = sw > 0 ? el.strokeColor || "#000000" : "none";
-      const svgOpen = `<svg style="${base}overflow:visible;" width="${el.width}" height="${el.height}">`;
+      // SVG нулевой высоты/ширины не рисуется — а горизонтальная линия это высота 0
+      const svgOpen = `<svg style="${base}overflow:visible;min-width:1px;min-height:1px;" width="${Math.max(el.width, 1)}" height="${Math.max(el.height, 1)}">`;
       if (el.shapeType === "rectangle")
         return `${svgOpen}<rect x="0" y="0" width="${el.width}" height="${el.height}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/></svg>`;
       if (el.shapeType === "circle")

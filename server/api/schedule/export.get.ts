@@ -6,6 +6,8 @@
  *  - date              — любая дата недели (YYYY-MM-DD); неделя считается с понедельника. По умолчанию — сегодня.
  *  - approverPosition  — должность утверждающего (необязательно)
  *  - approverName      — ФИО утверждающего (необязательно)
+ *  - agreedPosition, agreedName     — «Согласовано:» под таблицей (необязательно)
+ *  - preparedPosition, preparedName — «Исполнитель/подготовил:» под таблицей (необязательно)
  *
  * Доступ: только роли с правом просмотра всего расписания (SCHEDULE_VIEW_ALL).
  */
@@ -28,6 +30,12 @@ import { logActivity } from "../../utils/activityLogger";
 const DEFAULT_ORG_NAME = "ООО «Airports Training Center»";
 const DEFAULT_APPROVER_POSITION = `Директор ${DEFAULT_ORG_NAME}`;
 const DEFAULT_APPROVER_NAME = "Мусаев О.М.";
+const DEFAULT_AGREED_POSITION =
+  'Ведущий специалист отдела по организации обучения и повышения квалификации персонала АО "Uzbekistan Airports"';
+const DEFAULT_AGREED_NAME = "Абдурахимов О.У.";
+const DEFAULT_PREPARED_POSITION =
+  'Специалист отдела по организации обучения ООО "Airports Training Center"';
+const DEFAULT_PREPARED_NAME = "Садиров И.Р.";
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
 const toYmd = (d: Date) =>
@@ -120,6 +128,14 @@ export default defineEventHandler(async (event) => {
         DEFAULT_APPROVER_POSITION,
       ),
       approverName: cleanText(query.approverName, DEFAULT_APPROVER_NAME, 100),
+      agreedBy: {
+        position: cleanText(query.agreedPosition, DEFAULT_AGREED_POSITION),
+        name: cleanText(query.agreedName, DEFAULT_AGREED_NAME, 100),
+      },
+      preparedBy: {
+        position: cleanText(query.preparedPosition, DEFAULT_PREPARED_POSITION),
+        name: cleanText(query.preparedName, DEFAULT_PREPARED_NAME, 100),
+      },
     });
 
     const buffer = (await workbook.xlsx.writeBuffer()) as unknown as Buffer;

@@ -152,6 +152,15 @@ export async function matchPlannerCourse(
 /** Загрузить группу из планера или бросить понятную ошибку */
 export async function loadPlannerGroup(plannerGroupId: string): Promise<GroupResource> {
   const res = await fetchCoursePlannerGroup({ id: plannerGroupId });
+  // Группу в планере удалили (или удалили и создали заново — тогда у неё новый ID).
+  // Код в data позволяет клиенту предложить привязать группу заново.
+  if (res.status === 404) {
+    throw createError({
+      statusCode: 404,
+      message: "Группа не найдена в Course Planner",
+      data: { code: "PLANNER_GROUP_MISSING" },
+    });
+  }
   if (!res.success || !res.data) {
     throw createError({
       statusCode: 502,

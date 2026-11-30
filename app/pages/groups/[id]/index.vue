@@ -805,10 +805,11 @@
       @close="showPlannerSyncModal = false"
       @synced="loadGroup"
       @unlinked="loadGroup"
+      @relink="relinkPlanner"
     />
 
     <GroupsPlannerGroupPicker
-      v-if="group && !group.plannerGroupId"
+      v-if="group"
       mode="link"
       :is-open="showPlannerLinkPicker"
       :initial-search="group.code"
@@ -1724,9 +1725,11 @@ const loadReports = async (groupId: string) => {
 const downloadEmptyJournal = async ({
   format,
   instructorIds,
+  isExecutor,
 }: {
   format: "pdf" | "docx";
   instructorIds: string[];
+  isExecutor: boolean;
 }) => {
   if (generatingEmptyJournal.value || !group.value) return;
 
@@ -1742,7 +1745,11 @@ const downloadEmptyJournal = async ({
     const blob = await authFetch<Blob>(
       `/api/groups/${group.value.id}/empty-journal`,
       {
-        query: { format, instructorIds: instructorIds.join(",") },
+        query: {
+          format,
+          instructorIds: instructorIds.join(","),
+          executor: isExecutor ? "1" : undefined,
+        },
         responseType: "blob",
       },
     );
@@ -2258,12 +2265,16 @@ const downloadAcquaintanceSheet = async ({
 };
 
 // «Обезличенный вопросник»: программа, группа, число слушателей и период подставляются на
-// сервере, место, дату заполнения и инструктора пользователь вводит в форме (GroupsQuestionnaireModal)
+// сервере, место, дату заполнения, инструктора и дисциплину пользователь задаёт в форме
+// (GroupsQuestionnaireModal)
 const downloadQuestionnaire = async (questionnaire: {
   placeUz: string;
   placeRu: string;
   filledDate: string;
   instructorId: string | null;
+  isExecutor: boolean;
+  disciplineUz: string;
+  disciplineRu: string;
 }) => {
   if (generatingQuestionnaire.value || !group.value) return;
 
@@ -2364,6 +2375,33 @@ const downloadGroupList = async ({ instructorId }: { instructorId: string | null
     );
   } finally {
     generatingGroupList.value = false;
+  }
+};
+
+// Блокнот (TXT): «№. ФАМИЛИЯ ИМЯ || логин || пароль»
+const generatingCredentials = ref(false);
+const downloadCredentialsList = async () => {
+  if (generatingCredentials.value || !group.value) return;
+  try {
+    generatingCredentials.value = true;
+    const blob = await authFetch<Blob>(
+      `/api/groups/${group.value.id}/credentials-list`,
+      { responseType: "blob" },
+    );
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${group.value.code}.txt`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.URL.revokeObjectURL(url);
+    toast.success("Список логинов и паролей скачан (TXT)");
+  } catch (error: any) {
+    console.error("Error generating credentials list:", error);
+    toast.error("Ошибка при формировании списка логинов");
+  } finally {
+    generatingCredentials.value = false;
   }
 };
 
@@ -2691,6 +2729,7 @@ const documentGroups = computed(() => [
     label: "Начало обучения",
     items: [
       { key: "groupList", label: "Список группы", icon: FileText, loading: generatingGroupList.value },
+      { key: "credentials", label: "Логины и пароли (TXT)", icon: FileText, loading: generatingCredentials.value },
       { key: "registry", label: "Реестр", icon: FileText, loading: generatingRegistry.value },
       { key: "acquaintance", label: "Лист ознакомления", icon: FileText, loading: generatingAcquaintanceSheet.value },
       { key: "businessTrip", label: "Командировочные", icon: FileText, loading: generatingBusinessTrip.value },
@@ -2727,6 +2766,9 @@ const handleDocumentSelect = (key: string) => {
   switch (key) {
     case "groupList":
       showGroupListModal.value = true;
+      break;
+    case "credentials":
+      downloadCredentialsList();
       break;
     case "registry":
       showRegistryModal.value = true;
@@ -2775,6 +2817,12 @@ const canSyncPlanner = computed(
 const openPlannerUpdate = () => {
   if (group.value?.plannerGroupId) showPlannerSyncModal.value = true;
   else showPlannerLinkPicker.value = true;
+};
+
+// Прежняя группа планера удалена — выбираем новую; старая привязка заменится только после выбора
+const relinkPlanner = () => {
+  showPlannerSyncModal.value = false;
+  showPlannerLinkPicker.value = true;
 };
 
 // Привязка группы к выбранной группе планера, затем сразу окно сравнения состава

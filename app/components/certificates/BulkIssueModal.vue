@@ -47,6 +47,8 @@
                 class="mb-4"
               />
 
+              <CertificatesNumberingChoice v-model="numberingMode" class="mb-4" />
+
               <p class="text-sm text-gray-500 dark:text-gray-400">
                 Продолжить выдачу?
               </p>
@@ -188,7 +190,7 @@
 </template>
 
 <script setup lang="ts">
-import type { CertificateTemplate } from '~/types/certificate';
+import type { CertificateNumberingMode, CertificateTemplate } from '~/types/certificate';
 
 interface BulkIssueResult {
   studentId: string;
@@ -213,7 +215,7 @@ const props = defineProps<Props>();
 
 const emit = defineEmits<{
   close: [];
-  confirm: [template: TemplateChoiceValue];
+  confirm: [template: TemplateChoiceValue, numberingMode: CertificateNumberingMode];
   progress: [{ processed: number; current: string }];
   complete: [results: BulkIssueResult[]];
 }>();
@@ -223,6 +225,7 @@ const isProcessing = ref(false);
 const isCompleted = ref(false);
 const isConfirming = ref(false); // Защита от двойного клика
 const selectedTemplate = ref<TemplateChoiceValue | null>(null);
+const numberingMode = ref<CertificateNumberingMode>('continue');
 const processedCount = ref(0);
 const currentStudentName = ref('');
 const successCount = ref(0);
@@ -254,13 +257,14 @@ const handleConfirm = () => {
   // Защита от двойного клика
   if (isConfirming.value || !selectedTemplate.value) return;
   isConfirming.value = true;
-  emit('confirm', selectedTemplate.value);
+  emit('confirm', selectedTemplate.value, numberingMode.value);
 };
 
 const resetState = () => {
   isProcessing.value = false;
   isCompleted.value = false;
   isConfirming.value = false;
+  numberingMode.value = 'continue';
   processedCount.value = 0;
   currentStudentName.value = '';
   successCount.value = 0;

@@ -204,6 +204,7 @@ export async function regenerateIssuedCertificatePdf(
       verificationUrl: `${process.env.APP_URL || "https://atc.uz"}/verify/${cert.certificateNumber}`,
       theoryDate: snapshotDateToInput(snapshot.theoryDate),
       practiceDate: snapshotDateToInput(snapshot.practiceDate),
+      expiryDate: cert.expiryDate,
     },
     instructor,
   };

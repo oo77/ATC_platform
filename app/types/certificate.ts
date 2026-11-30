@@ -36,6 +36,7 @@ export type VariableSource =
   | "certificate.issueDateEn"
   | "certificate.theoryDate"
   | "certificate.practiceDate"
+  | "certificate.expiryDate"
   // Данные инструктора
   | "instructor.fullName"
   | "instructor.shortName"
@@ -458,6 +459,9 @@ export interface CertificateJournalResponse {
     revoked: number;
   };
 }
+
+/** Как выбирать номер: после последнего или сначала пропущенные */
+export type CertificateNumberingMode = 'continue' | 'fill_gaps';
 
 export interface IssueCertificatesResponse {
   success: boolean;

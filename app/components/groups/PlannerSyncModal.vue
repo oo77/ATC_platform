@@ -4,6 +4,21 @@
       <Loader2 class="mr-2 h-4 w-4 animate-spin" /> Получение данных из Course Planner…
     </div>
 
+    <!-- Привязка ведёт на группу, которой в планере больше нет -->
+    <div
+      v-else-if="linkBroken"
+      class="space-y-3 rounded-lg bg-warning-50 p-4 text-sm text-warning-600 dark:bg-warning-500/15 dark:text-orange-400"
+    >
+      <p class="font-semibold">Привязанной группы больше нет в Course Planner</p>
+      <p>
+        Скорее всего, её удалили или создали заново. Выберите актуальную группу планера — данные группы и слушатели
+        в ATC не изменятся, пока вы не примените синхронизацию.
+      </p>
+      <UiButton size="sm" :start-icon="RefreshCw" :disabled="applying" @click="$emit('relink')">
+        Привязать заново
+      </UiButton>
+    </div>
+
     <div
       v-else-if="error"
       class="rounded-lg bg-error-50 p-3 text-sm text-error-600 dark:bg-error-500/15 dark:text-error-500"
@@ -100,7 +115,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, watch } from "vue";
-import { Loader2, CheckCircle2 } from "lucide-vue-next";
+import { Loader2, CheckCircle2, RefreshCw } from "lucide-vue-next";
 
 interface Diff {
   plannerGroup: { id: string; name: string; course: { name: string } | null };
@@ -112,7 +127,7 @@ interface Diff {
 }
 
 const props = defineProps<{ isOpen: boolean; groupId: string }>();
-const emit = defineEmits<{ close: []; synced: []; unlinked: [] }>();
+const emit = defineEmits<{ close: []; synced: []; unlinked: []; relink: [] }>();
 
 const { authFetch } = useAuthFetch();
 const toast = useNotification();
@@ -120,6 +135,7 @@ const toast = useNotification();
 const loading = ref(false);
 const applying = ref(false);
 const error = ref("");
+const linkBroken = ref(false);
 const diff = ref<Diff | null>(null);
 const syncedAt = ref<string | null>(null);
 const opts = reactive({ updateFields: true, addStudents: true, removeMissing: false });
@@ -148,6 +164,7 @@ const fmt = (field: string, v: string | null) => {
 const load = async () => {
   loading.value = true;
   error.value = "";
+  linkBroken.value = false;
   diff.value = null;
   try {
     const res = await authFetch<{ success: boolean; diff: Diff; plannerSyncedAt: string | null }>(
@@ -159,6 +176,7 @@ const load = async () => {
     opts.addStudents = true;
     opts.removeMissing = false;
   } catch (e: any) {
+    linkBroken.value = e?.data?.data?.code === "PLANNER_GROUP_MISSING";
     error.value = errorMessage(e, "Не удалось получить данные из Course Planner");
   } finally {
     loading.value = false;

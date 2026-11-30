@@ -220,10 +220,12 @@
 
         <!-- Фигура -->
         <template v-else-if="element.type === 'shape'">
+          <!-- SVG нулевой высоты/ширины браузер не рисует вовсе, а горизонтальная
+               линия — это как раз высота 0: даём SVG минимум 1px -->
           <svg
             class="shape-svg"
-            :width="element.width"
-            :height="element.height"
+            :width="Math.max(element.width, 1)"
+            :height="Math.max(element.height, 1)"
           >
             <rect
               v-if="(element as ShapeElement).shapeType === 'rectangle'"
@@ -245,15 +247,26 @@
               :stroke="(element as ShapeElement).strokeColor"
               :stroke-width="(element as ShapeElement).strokeWidth"
             />
-            <line
-              v-else-if="(element as ShapeElement).shapeType === 'line'"
-              x1="0"
-              y1="0"
-              :x2="element.width"
-              :y2="element.height"
-              :stroke="(element as ShapeElement).strokeColor"
-              :stroke-width="(element as ShapeElement).strokeWidth"
-            />
+            <template v-else-if="(element as ShapeElement).shapeType === 'line'">
+              <line
+                x1="0"
+                y1="0"
+                :x2="element.width"
+                :y2="element.height"
+                :stroke="(element as ShapeElement).strokeColor"
+                :stroke-width="(element as ShapeElement).strokeWidth"
+              />
+              <!-- Невидимая широкая полоса: тонкую линию иначе почти не ухватить мышью -->
+              <line
+                x1="0"
+                y1="0"
+                :x2="element.width"
+                :y2="element.height"
+                stroke="transparent"
+                stroke-width="12"
+                style="pointer-events: stroke"
+              />
+            </template>
           </svg>
         </template>
 

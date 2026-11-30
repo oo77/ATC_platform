@@ -28,6 +28,11 @@
         {{ warning }}
       </p>
 
+      <!-- Дополнительные поля окна -->
+      <div v-if="$slots.default" class="mt-4 w-full">
+        <slot />
+      </div>
+
       <!-- Ввод для подтверждения: кнопка активируется только при точном совпадении -->
       <div v-if="requireText" class="mt-4 w-full text-left">
         <label class="mb-1 block text-xs text-gray-500 dark:text-gray-400">

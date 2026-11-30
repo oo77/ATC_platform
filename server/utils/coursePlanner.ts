@@ -211,7 +211,7 @@ export async function fetchCoursePlannerStudent(
 export async function fetchCoursePlannerGroup(
   params: { id?: string; name?: string; code?: string },
   overrideConfig?: { url?: string; token?: string }
-): Promise<{ success: boolean; data?: GroupResource; error?: string }> {
+): Promise<{ success: boolean; data?: GroupResource; error?: string; status?: number }> {
   const config = getCoursePlannerConfig();
   const url = (overrideConfig?.url || config.url).replace(/\/+$/, "");
   const token = overrideConfig?.token !== undefined ? overrideConfig.token : config.token;
@@ -238,6 +238,7 @@ export async function fetchCoursePlannerGroup(
       return {
         success: false,
         error: resData.error || `Ошибка сервера (${response.status})`,
+        status: response.status,
       };
     }
 
