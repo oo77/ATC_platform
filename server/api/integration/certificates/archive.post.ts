@@ -21,7 +21,7 @@ const bodySchema = z.object({
 });
 
 export default defineEventHandler(async (event) => {
-  verifyPlannerToken(event);
+  await verifyPlannerToken(event, "certificates");
   const parsed = bodySchema.safeParse(await readBody(event).catch(() => null));
   if (!parsed.success) throw createError({ statusCode: 400, message: "Неверный состав архива" });
 

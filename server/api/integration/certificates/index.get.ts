@@ -10,7 +10,7 @@ import { verifyPlannerToken } from "../../../utils/plannerToken";
 import { findIntegrationCertificates, parseIntegrationFilters } from "../../../utils/integrationCertificates";
 
 export default defineEventHandler(async (event) => {
-  verifyPlannerToken(event);
+  await verifyPlannerToken(event, "certificates");
   const filters = parseIntegrationFilters(getQuery(event) as Record<string, unknown>);
   const certificates = await findIntegrationCertificates(filters);
   return { success: true, total: certificates.length, certificates };

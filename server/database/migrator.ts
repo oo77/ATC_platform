@@ -69,6 +69,7 @@ import * as studentsPinflNullable from "./migrations/20261116_058_students_pinfl
 import * as testLanguages from "./migrations/20261109_055_test_languages";
 import * as schedulePeriods11to14 from "./migrations/20261112_056_schedule_periods_11_14";
 import * as testingRoom from "./migrations/20261121_059_testing_room";
+import * as integrationApiTokens from "./migrations/20261201_060_integration_api_tokens";
 
 /**
  * ============================================================================
@@ -596,6 +597,12 @@ const MIGRATIONS_REGISTRY: Migration[] = [
     up: testingRoom.up,
     down: testingRoom.down,
     description: testingRoom.description,
+  },
+  {
+    name: "20261201_060_integration_api_tokens",
+    up: integrationApiTokens.up,
+    down: integrationApiTokens.down,
+    description: integrationApiTokens.description,
   },
   // ============================================================
   // Новые миграции добавлять ниже

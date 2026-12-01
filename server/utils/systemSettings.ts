@@ -236,6 +236,26 @@ export async function saveSettings(
 }
 
 /**
+ * Явное удаление значения секрета: saveSettings пустую строку для секретов пропускает.
+ * Пустое значение в базе перекрывает и переменную из .env.
+ */
+export async function clearSettingValue(key: string): Promise<void> {
+  if (!isInitialized) {
+    await initSystemSettings();
+  }
+  const meta = KEY_METADATA[key] || { category: "general", description: null, isSecret: true };
+  const pool = getDbPool();
+  await pool.query(
+    `INSERT INTO system_settings (id, \`value\`, category, description, is_secret, updated_at)
+     VALUES (?, '', ?, ?, ?, NOW())
+     ON DUPLICATE KEY UPDATE \`value\` = '', updated_at = NOW()`,
+    [key, meta.category, meta.description, meta.isSecret ? 1 : 0],
+  );
+  settingsCache.set(key, { id: key, value: "", category: meta.category, description: meta.description, isSecret: meta.isSecret });
+  process.env[key] = "";
+}
+
+/**
  * Получение всех настроек в сгруппированном виде для фронтенда
  */
 export async function getAllSettingsGrouped(maskSecrets = true): Promise<{

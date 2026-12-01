@@ -11,7 +11,7 @@ import { verifyPlannerToken } from "../../../../utils/plannerToken";
 import { CERTIFICATE_MIME, findCertificateFilesByIds } from "../../../../utils/integrationCertificates";
 
 export default defineEventHandler(async (event) => {
-  verifyPlannerToken(event);
+  await verifyPlannerToken(event, "certificates");
   const id = String(getRouterParam(event, "id") || "");
   if (!id || id.length > 191) throw createError({ statusCode: 400, message: "Не указан сертификат" });
 

@@ -128,26 +128,6 @@
             </div>
             <p class="mt-1 text-[11px] text-gray-400">Сгенерированный API-токен из раздела Настройки -> API Токены в course-planner2</p>
           </div>
-
-          <!-- PLANNER_API_TOKEN -->
-          <div class="md:col-span-2">
-            <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">
-              API-Токен входящих запросов PLANNER_API_TOKEN
-            </label>
-            <div class="relative">
-              <input
-                v-model="form.PLANNER_API_TOKEN"
-                :type="showSecrets.PLANNER_API_TOKEN ? 'text' : 'password'"
-                placeholder="Токен для обращения course-planner2 к ATC_platform"
-                class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 pr-10 text-sm text-gray-900 focus:border-primary focus:ring-2 focus:ring-primary/20 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
-              />
-              <button type="button" @click="showSecrets.PLANNER_API_TOKEN = !showSecrets.PLANNER_API_TOKEN" class="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">
-                <Eye v-if="!showSecrets.PLANNER_API_TOKEN" class="h-4 w-4" />
-                <EyeOff v-else class="h-4 w-4" />
-              </button>
-            </div>
-            <p class="mt-1 text-[11px] text-gray-400">Используется при обращениях course-planner2 к API /api/integration/* этой платформы</p>
-          </div>
         </div>
 
         <div class="flex items-center justify-between border-t border-gray-100 pt-4 dark:border-gray-700 mt-6">
@@ -163,6 +143,9 @@
         </div>
       </div>
     </div>
+
+    <!-- Входящие запросы: токены внешних систем и журнал -->
+    <SettingsIntegrationTokens />
 
     <!-- Блок тестирования вызовов API -->
     <div class="rounded-xl border border-gray-200 bg-white p-6 shadow-sm dark:border-gray-700 dark:bg-boxdark">
@@ -357,12 +340,10 @@ const form = reactive({
   COURSE_PLANNER_URL: 'http://localhost:3000',
   COURSE_PLANNER_API_TOKEN: '',
   COURSE_PLANNER_ENABLED: 'false',
-  PLANNER_API_TOKEN: '',
 });
 
 const showSecrets = reactive({
   COURSE_PLANNER_API_TOKEN: false,
-  PLANNER_API_TOKEN: false,
 });
 
 watch(enabledBool, (v) => {
@@ -427,7 +408,6 @@ const loadConfig = async () => {
       form.COURSE_PLANNER_URL = res.coursePlanner.COURSE_PLANNER_URL || 'http://localhost:3000';
       form.COURSE_PLANNER_API_TOKEN = res.coursePlanner.COURSE_PLANNER_API_TOKEN === '••••••••' ? '' : (res.coursePlanner.COURSE_PLANNER_API_TOKEN || '');
       form.COURSE_PLANNER_ENABLED = res.coursePlanner.COURSE_PLANNER_ENABLED || 'false';
-      form.PLANNER_API_TOKEN = res.coursePlanner.PLANNER_API_TOKEN === '••••••••' ? '' : (res.coursePlanner.PLANNER_API_TOKEN || '');
       enabledBool.value = form.COURSE_PLANNER_ENABLED === 'true';
     }
   } catch (err: any) {
@@ -446,9 +426,6 @@ const saveSettings = async () => {
     };
     if (form.COURSE_PLANNER_API_TOKEN) {
       payload.COURSE_PLANNER_API_TOKEN = form.COURSE_PLANNER_API_TOKEN;
-    }
-    if (form.PLANNER_API_TOKEN) {
-      payload.PLANNER_API_TOKEN = form.PLANNER_API_TOKEN;
     }
 
     await ($fetch as any)('/api/environment/save', {
