@@ -120,7 +120,14 @@
             <span class="font-semibold text-gray-900 dark:text-white">Слушатели: {{ preview.students.length }}</span>
             <UiBadge size="sm" color="success">в ATC: {{ counts.existing }}</UiBadge>
             <UiBadge v-if="counts.new" size="sm" color="info">будут созданы: {{ counts.new }}</UiBadge>
-            <UiBadge v-if="counts.invalid" size="sm" color="error">ошибка ПИНФЛ: {{ counts.invalid }}</UiBadge>
+            <UiBadge v-if="counts.no_org" size="sm" color="error">нет организации: {{ counts.no_org }}</UiBadge>
+          </div>
+          <div
+            v-if="counts.no_org"
+            class="mb-2 rounded-lg bg-warning-50 p-3 text-xs text-warning-600 dark:bg-warning-500/15 dark:text-orange-400"
+          >
+            Организации нет на платформе: {{ missingOrganizations }}. Эти слушатели не будут добавлены — сначала
+            заведите организацию в разделе «Организации».
           </div>
           <ul class="max-h-[220px] divide-y divide-gray-100 overflow-y-auto rounded-lg border border-gray-200 text-sm dark:divide-gray-800 dark:border-gray-800">
             <li v-for="s in preview.students" :key="s.key || s.pinfl || s.name" class="flex items-center justify-between gap-3 px-3 py-2">
@@ -129,7 +136,7 @@
                 <p class="truncate text-xs text-gray-400">{{ s.pinfl || "без ПИНФЛ" }}<span v-if="s.organization"> · {{ s.organization }}</span></p>
               </div>
               <UiBadge size="sm" :color="s.status === 'existing' ? 'success' : s.status === 'new' ? 'info' : 'error'">
-                {{ s.status === "existing" ? "в ATC" : s.status === "new" ? "новый" : "ошибка" }}
+                {{ s.status === "existing" ? "в ATC" : s.status === "new" ? "новый" : "нет организации" }}
               </UiBadge>
             </li>
             <li v-if="preview.students.length === 0" class="px-3 py-4 text-center text-gray-400">
@@ -178,7 +185,7 @@ export interface PlannerGroupPreview {
   startDate: string | null;
   endDate: string | null;
   classroom: string | null;
-  students: Array<{ key?: string; pinfl: string; name: string; organization: string | null; status: "existing" | "new" | "invalid"; studentId: string | null }>;
+  students: Array<{ key?: string; pinfl: string; name: string; organization: string | null; status: "existing" | "new" | "no_org"; studentId: string | null }>;
   linkedGroup: { id: string; code: string } | null;
 }
 
@@ -214,10 +221,20 @@ const previewError = ref("");
 const applying = ref(false);
 
 const counts = computed(() => {
-  const c = { existing: 0, new: 0, invalid: 0 };
+  const c = { existing: 0, new: 0, no_org: 0 };
   for (const s of preview.value?.students || []) c[s.status]++;
   return c;
 });
+
+const missingOrganizations = computed(() =>
+  Array.from(
+    new Set(
+      (preview.value?.students || [])
+        .filter((s) => s.status === "no_org")
+        .map((s) => (s.organization ? `«${s.organization}»` : "не указана в планере")),
+    ),
+  ).join(", "),
+);
 
 const errorMessage = (e: any, fallback: string) => e?.data?.message || e?.message || fallback;
 

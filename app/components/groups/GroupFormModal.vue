@@ -521,7 +521,8 @@ const handlePlannerApply = ({ preview, studentIds, created, errors: importErrors
   if (created) parts.push(`создано новых: ${created}`);
   toast.success(`Данные группы загружены из Course Planner. ${parts.join(", ")}`);
   if (importErrors.length) {
-    toast.warning(`Не удалось добавить ${importErrors.length} слушателей: ${importErrors.slice(0, 3).map((e) => e.name || e.pinfl).join(", ")}${importErrors.length > 3 ? "…" : ""}`);
+    const reasons = Array.from(new Set(importErrors.map((e) => e.error)));
+    toast.warning(`Не удалось добавить ${importErrors.length} слушателей: ${importErrors.slice(0, 3).map((e) => e.name || e.pinfl).join(", ")}${importErrors.length > 3 ? "…" : ""}. ${reasons.slice(0, 2).join("; ")}${reasons.length > 2 ? "…" : ""}`);
   }
   if (!preview.course) {
     toast.warning("Программа из Course Planner не найдена в ATC — выберите её вручную");

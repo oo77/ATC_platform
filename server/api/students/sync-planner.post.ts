@@ -5,6 +5,10 @@ import {
   StudentResource,
 } from "../../utils/coursePlanner";
 import crypto from "crypto";
+import { createOrganizationMatcher, missingOrganizationMessage } from "../../utils/organizationMatcher";
+import { ensureStudentUser } from "../../utils/studentAccount";
+import { linkStudentToUser } from "../../repositories/studentRepository";
+import { updateStudentsCount } from "../../repositories/organizationRepository";
 import { Permission, requirePermission } from "../../utils/permissions";
 
 export default defineEventHandler(async (event) => {
@@ -67,26 +71,29 @@ export default defineEventHandler(async (event) => {
     await pool.query("SET GLOBAL max_allowed_packet = 67108864").catch(() => {});
 
     // 1. Preload local organization mappings and existing PINFL set (O(1) lookups)
-    sendEvent("status", { message: "Загрузка локального справочника организаций по ИНН..." });
+    sendEvent("status", { message: "Загрузка локального справочника организаций по ИНН и названиям..." });
 
-    const [atcOrgs]: any = await pool.query("SELECT id, name, inn FROM organizations");
-    const orgByInn = new Map<string, any>();
-    const orgByName = new Map<string, any>();
+    const [atcOrgs]: any = await pool.query(
+      "SELECT id, name, inn, name_uz, name_en, name_ru FROM organizations"
+    );
+    const matchOrganization = createOrganizationMatcher<{ id: string; name: string }>(atcOrgs);
 
-    for (const org of atcOrgs) {
-      if (org.inn) {
-        orgByInn.set(String(org.inn).trim(), org);
-      }
-      if (org.name) {
-        const cleanName = org.name.toLowerCase().replace(/[^a-zа-я0-9]/gi, "");
-        orgByName.set(cleanName, org);
-      }
-    }
-
-    const [existingStudents]: any = await pool.query("SELECT id, pinfl, full_name FROM students");
+    const [existingStudents]: any = await pool.query(
+      "SELECT id, pinfl, full_name, organization, organization_id FROM students"
+    );
     const existingPinflSet = new Set<string>(
       existingStudents.map((s: any) => String(s.pinfl || "").trim()).filter(Boolean)
     );
+    // Текущая организация слушателя — сохраняется, если организация из планера не распознана
+    type CurrentOrg = { organization: string; organizationId: string | null };
+    const orgByPinfl = new Map<string, CurrentOrg>();
+    const orgById = new Map<string, CurrentOrg>();
+    for (const s of existingStudents) {
+      const current = { organization: s.organization, organizationId: s.organization_id };
+      const p = String(s.pinfl || "").trim();
+      if (p) orgByPinfl.set(p, current);
+      orgById.set(s.id, current);
+    }
     // Слушатели без ПИНФЛ сопоставляются по ФИО (среди слушателей ATC без ПИНФЛ)
     const normalizeName = (name: unknown) => String(name || "").trim().replace(/\s+/g, " ").toLowerCase();
     const noPinflIdByName = new Map<string, string>();
@@ -131,12 +138,19 @@ export default defineEventHandler(async (event) => {
     let multilingualPosCount = 0;
     const samples: any[] = [];
     const errors: any[] = [];
+    let skippedCount = 0;
+    let accountsCount = 0;
+    /** Организации планера, которых нет в ATC → число слушателей */
+    const missingOrganizations = new Map<string, number>();
+    const affectedOrgIds = new Set<string>();
 
     // Helper: process and upsert a batch of students using multi-row INSERT ... ON DUPLICATE KEY UPDATE
     const processAndUpsertPage = async (studentsList: StudentResource[], pageNumber: number) => {
       if (!studentsList || studentsList.length === 0) return;
 
       const rowsToUpsert: any[][] = [];
+      /** Новые слушатели с ПИНФЛ — им после записи создаётся учётная запись */
+      const newAccounts = new Map<string, { id: string; fullName: string; organization: string; position: string }>();
 
       for (const pStudent of studentsList) {
         try {
@@ -152,24 +166,33 @@ export default defineEventHandler(async (event) => {
             continue;
           }
 
-          // Match organization by INN first, then fallback to normalized name
-          let targetOrg: any = null;
-          const plannerTin = pStudent.organization?.tin ? String(pStudent.organization.tin).trim() : null;
-          const plannerOrgName = pStudent.organization?.name ? String(pStudent.organization.name).trim() : null;
-
-          if (plannerTin && orgByInn.has(plannerTin)) {
-            targetOrg = orgByInn.get(plannerTin);
-          } else if (plannerOrgName) {
-            const cleanPName = plannerOrgName.toLowerCase().replace(/[^a-zа-я0-9]/gi, "");
-            targetOrg = orgByName.get(cleanPName);
-          }
+          // Организация — только из справочника ATC (ИНН, затем название)
+          const targetOrg = matchOrganization(pStudent.organization);
+          const plannerOrgName = String(pStudent.organization?.name || "").trim() || null;
+          const knownId = pinfl ? undefined : noPinflIdByName.get(normalizeName(pStudent.name));
+          const current = pinfl ? orgByPinfl.get(pinfl) : knownId ? orgById.get(knownId) : undefined;
 
           if (targetOrg) {
             matchedOrgsCount++;
+            affectedOrgIds.add(targetOrg.id);
+            if (current?.organizationId) affectedOrgIds.add(current.organizationId);
+          } else {
+            const label = plannerOrgName || "Не указана";
+            missingOrganizations.set(label, (missingOrganizations.get(label) || 0) + 1);
+            // Нового слушателя не добавляем; у существующего организацию не меняем
+            if (!current) {
+              skippedCount++;
+              errors.push({
+                name: pStudent.name || "Без имени",
+                pinfl,
+                error: missingOrganizationMessage(plannerOrgName),
+              });
+              continue;
+            }
           }
 
-          const orgName = targetOrg?.name || plannerOrgName || null;
-          const orgId = targetOrg?.id || null;
+          const orgName: string = targetOrg?.name ?? current!.organization;
+          const orgId: string | null = targetOrg ? targetOrg.id : current!.organizationId;
 
           // Process multilingual department
           let deptUz: string | null = null;
@@ -251,7 +274,11 @@ export default defineEventHandler(async (event) => {
             updatedCount++;
           } else {
             createdCount++;
+            if (pinfl) newAccounts.set(pinfl, { id, fullName, organization: orgName, position: mainPos });
           }
+          // Повтор того же слушателя дальше по выгрузке — уже существующий
+          if (pinfl) orgByPinfl.set(pinfl, { organization: orgName, organizationId: orgId });
+          else orgById.set(id, { organization: orgName, organizationId: orgId });
 
           rowsToUpsert.push([
             id,
@@ -350,6 +377,20 @@ export default defineEventHandler(async (event) => {
         }
       }
 
+      // Учётные записи новым слушателям — как при создании вручную
+      for (const [pinfl, account] of newAccounts) {
+        try {
+          // Строки нет, если запись слушателя не удалась (ошибка уже в списке)
+          const [rows]: any = await pool.query("SELECT id FROM students WHERE id = ?", [account.id]);
+          if (!rows[0]) continue;
+          const { userId, created } = await ensureStudentUser({ ...account, pinfl });
+          await linkStudentToUser(account.id, userId);
+          if (created) accountsCount++;
+        } catch (e: any) {
+          errors.push({ name: account.fullName, pinfl, error: `Учётная запись не создана: ${e.message}` });
+        }
+      }
+
       processedCount += studentsList.length;
       const elapsedSec = Math.max(0.1, (Date.now() - startTime) / 1000);
       const speed = Math.round(processedCount / elapsedSec);
@@ -409,16 +450,26 @@ export default defineEventHandler(async (event) => {
       await Promise.all(workers);
     }
 
+    for (const orgId of affectedOrgIds) {
+      await updateStudentsCount(orgId).catch((e: any) =>
+        console.error(`[SyncPlanner] Не удалось обновить счётчик организации ${orgId}:`, e.message)
+      );
+    }
+
     const totalElapsedSec = ((Date.now() - startTime) / 1000).toFixed(1);
     console.log(`🎉 [Pipeline Complete] Processed ${processedCount} students in ${totalElapsedSec}s. Created: ${createdCount}, Updated: ${updatedCount}, Photos: ${photosCount}`);
 
     const finalResult = {
       success: true,
-      message: `Синхронизация через 10x Pipeline завершена за ${totalElapsedSec} сек. Обработано: ${processedCount} (Создано: ${createdCount}, Обновлено: ${updatedCount})`,
+      message: `Синхронизация через 10x Pipeline завершена за ${totalElapsedSec} сек. Обработано: ${processedCount} (Создано: ${createdCount}, Обновлено: ${updatedCount}, Пропущено без организации: ${skippedCount})`,
       total: processedCount,
       created: createdCount,
       updated: updatedCount,
       matchedOrgs: matchedOrgsCount,
+      skipped: skippedCount,
+      accountsCreated: accountsCount,
+      missingOrganizations: Array.from(missingOrganizations, ([name, count]) => ({ name, count }))
+        .sort((x, y) => y.count - x.count),
       photosCount,
       multilingualDeptCount,
       multilingualPosCount,

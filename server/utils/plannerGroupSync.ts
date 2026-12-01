@@ -6,18 +6,20 @@
  *  - даты и место проведения берутся из группы планера;
  *  - слушатели сопоставляются по ПИНФЛ (без ПИНФЛ — по ФИО среди слушателей
  *    ATC без ПИНФЛ), отсутствующие в ATC создаются из данных планера
- *    (ФИО, организация по ИНН, служба, должность, фото). ПИНФЛ необязателен.
+ *    (ФИО, служба, должность, фото) с учётной записью, как при создании вручную.
+ *    ПИНФЛ необязателен;
+ *  - организация берётся только из справочника ATC (ИНН или название). Если её там
+ *    нет, слушатель не создаётся и выдаётся предупреждение.
  */
 
 import crypto from "crypto";
 import { createError } from "h3";
 import type { RowDataPacket } from "mysql2/promise";
 import { executeQuery, getDbPool } from "./db";
-import {
-  createOrganization,
-  organizationInnExists,
-  updateStudentsCount,
-} from "../repositories/organizationRepository";
+import { updateStudentsCount } from "../repositories/organizationRepository";
+import { linkStudentToUser } from "../repositories/studentRepository";
+import { createOrganizationMatcher, missingOrganizationMessage } from "./organizationMatcher";
+import { ensureStudentUser } from "./studentAccount";
 import {
   fetchCoursePlannerGroup,
   type GroupResource,
@@ -42,8 +44,8 @@ export interface PlannerStudentPreview {
   pinfl: string;
   name: string;
   organization: string | null;
-  /** existing — уже есть в ATC; new — будет создан (invalid больше не выдаётся) */
-  status: "existing" | "new" | "invalid";
+  /** existing — уже есть в ATC; new — будет создан; no_org — не будет: организации нет в ATC */
+  status: "existing" | "new" | "no_org";
   studentId: string | null;
 }
 
@@ -212,11 +214,21 @@ async function findExistingStudentIds(students: StudentResource[]): Promise<Map<
   return existing;
 }
 
+async function loadOrganizationMatcher() {
+  const orgs = await executeQuery<RowDataPacket[]>(
+    `SELECT id, name, inn, name_uz, name_en, name_ru FROM organizations`,
+  );
+  return createOrganizationMatcher(orgs as unknown as Array<{ id: string; name: string }>);
+}
+
 /** Сопоставить слушателей планера со слушателями ATC (без изменений в БД) */
 export async function previewPlannerStudents(
   students: StudentResource[],
 ): Promise<PlannerStudentPreview[]> {
-  const existing = await findExistingStudentIds(students);
+  const [existing, matchOrganization] = await Promise.all([
+    findExistingStudentIds(students),
+    loadOrganizationMatcher(),
+  ]);
 
   const seen = new Set<string>();
   const result: PlannerStudentPreview[] = [];
@@ -225,12 +237,13 @@ export async function previewPlannerStudents(
     if (seen.has(key)) continue;
     seen.add(key);
     const studentId = existing.get(key) || null;
+    const org = matchOrganization(s.organization);
     result.push({
       key,
       pinfl: plannerStudentPinfl(s) || "",
       name: String(s.name || "").trim(),
-      organization: s.organization?.name || null,
-      status: studentId ? "existing" : "new",
+      organization: org?.name || s.organization?.name || null,
+      status: studentId ? "existing" : org ? "new" : "no_org",
       studentId,
     });
   }
@@ -258,24 +271,24 @@ export async function ensurePlannerStudents(
 
   if (!createMissing) {
     for (const p of preview) {
-      if (p.status === "new") {
+      if (p.status !== "existing") {
         errors.push({ pinfl: p.pinfl || "—", name: p.name, error: "Нет в базе ATC; нет прав на создание слушателей" });
       }
     }
     return { idsByKey, created, errors };
   }
 
+  for (const p of preview) {
+    if (p.status === "no_org") {
+      errors.push({ pinfl: p.pinfl || "—", name: p.name, error: missingOrganizationMessage(p.organization) });
+    }
+  }
+
   const newKeys = new Set(preview.filter((p) => p.status === "new").map((p) => p.key));
   const toCreate = students.filter((s) => newKeys.has(plannerStudentKey(s)));
   if (toCreate.length === 0) return { idsByKey, created, errors };
 
-  const orgs = await executeQuery<RowDataPacket[]>(`SELECT id, name, inn FROM organizations`);
-  const orgByInn = new Map<string, any>();
-  const orgByName = new Map<string, any>();
-  for (const o of orgs) {
-    if (o.inn) orgByInn.set(String(o.inn).trim(), o);
-    if (o.name) orgByName.set(normalize(o.name), o);
-  }
+  const matchOrganization = await loadOrganizationMatcher();
 
   const pool = getDbPool();
   const createdKeys = new Set<string>();
@@ -289,25 +302,9 @@ export async function ensurePlannerStudents(
     const pinfl = plannerStudentPinfl(s);
     if (pinfl) createdPinfls.add(pinfl);
 
-    const tin = s.organization?.tin ? String(s.organization.tin).trim() : null;
-    const plannerOrgName = s.organization?.name?.trim() || null;
-    let org = (tin && orgByInn.get(tin)) || (plannerOrgName && orgByName.get(normalize(plannerOrgName))) || null;
-    // Организации ещё нет в ATC — создаём, иначе слушатель останется без привязки
-    // (не виден в карточке организации и в поиске по организации)
-    if (!org && plannerOrgName) {
-      try {
-        const createdOrg = await createOrganization({
-          name: plannerOrgName,
-          inn: tin && !(await organizationInnExists(tin)) ? tin : undefined,
-        });
-        org = { id: createdOrg.id, name: createdOrg.name, inn: createdOrg.inn };
-        if (createdOrg.inn) orgByInn.set(String(createdOrg.inn).trim(), org);
-        orgByName.set(normalize(createdOrg.name), org);
-      } catch (e) {
-        console.error(`[plannerGroupSync] Не удалось создать организацию "${plannerOrgName}":`, e);
-      }
-    }
-    if (org?.id) affectedOrgIds.add(org.id);
+    const org = matchOrganization(s.organization);
+    if (!org) continue; // предупреждение уже добавлено по предпросмотру
+    affectedOrgIds.add(org.id);
 
     const dept = pickLang(s.department);
     const pos = pickLang(s.position);
@@ -318,8 +315,8 @@ export async function ensurePlannerStudents(
       id,
       String(s.name || "").trim() || "Слушатель",
       pinfl,
-      org?.name || plannerOrgName || "Не указана",
-      org?.id || null,
+      org.name,
+      org.id,
       dept.main,
       dept.uz,
       dept.en,
@@ -355,9 +352,33 @@ export async function ensurePlannerStudents(
         continue;
       }
     }
-    created++;
     // Без ПИНФЛ конфликта по уникальному ключу быть не может — id известен сразу
-    if (!pinfl) idsByKey.set(key, id);
+    if (!pinfl) {
+      created++;
+      idsByKey.set(key, id);
+      continue;
+    }
+
+    // Параллельный запрос мог создать слушателя раньше — тогда строка не наша
+    const inserted = await executeQuery<RowDataPacket[]>(`SELECT id FROM students WHERE id = ?`, [id]);
+    if (!inserted[0]) continue;
+    created++;
+
+    try {
+      const { userId } = await ensureStudentUser({
+        fullName: String(params[1]),
+        pinfl,
+        organization: org.name,
+        position: pos.main || "Слушатель",
+      });
+      await linkStudentToUser(id, userId);
+    } catch (e: any) {
+      errors.push({
+        pinfl,
+        name: String(s.name || ""),
+        error: `Слушатель создан, но учётная запись — нет: ${e?.message || "ошибка"}`,
+      });
+    }
   }
 
   for (const orgId of affectedOrgIds) {

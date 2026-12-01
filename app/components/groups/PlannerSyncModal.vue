@@ -74,11 +74,14 @@
           <input v-model="opts.addStudents" type="checkbox" class="h-4 w-4 rounded accent-primary" />
           Добавить слушателей из планера ({{ diff.studentsToAdd.length }})
         </label>
+        <p v-if="diff.studentsToAdd.some((s) => s.status === 'no_org')" class="mb-2 text-xs text-error-600">
+          Слушатели с пометкой «нет организации» не будут добавлены: заведите их организацию в разделе «Организации».
+        </p>
         <ul class="max-h-[180px] divide-y divide-gray-100 overflow-y-auto rounded-lg border border-gray-200 text-sm dark:divide-gray-800 dark:border-gray-800">
           <li v-for="s in diff.studentsToAdd" :key="s.key || s.pinfl || s.name" class="flex items-center justify-between gap-3 px-3 py-1.5">
-            <span class="truncate">{{ s.name }} <span class="text-xs text-gray-400">{{ s.pinfl || "без ПИНФЛ" }}</span></span>
-            <UiBadge size="sm" :color="s.status === 'existing' ? 'success' : 'info'">
-              {{ s.status === "existing" ? "в ATC" : "будет создан" }}
+            <span class="truncate">{{ s.name }} <span class="text-xs text-gray-400">{{ s.pinfl || "без ПИНФЛ" }}<template v-if="s.status === 'no_org' && s.organization"> · {{ s.organization }}</template></span></span>
+            <UiBadge size="sm" :color="s.status === 'existing' ? 'success' : s.status === 'new' ? 'info' : 'error'">
+              {{ s.status === "existing" ? "в ATC" : s.status === "new" ? "будет создан" : "нет организации" }}
             </UiBadge>
           </li>
         </ul>
@@ -122,7 +125,7 @@ interface Diff {
   plannerCourse: { id: string; name: string } | null;
   courseMismatch: boolean;
   fieldChanges: Array<{ field: "startDate" | "endDate" | "classroom"; label: string; current: string | null; planner: string | null }>;
-  studentsToAdd: Array<{ key?: string; pinfl: string; name: string; status: "existing" | "new" }>;
+  studentsToAdd: Array<{ key?: string; pinfl: string; name: string; organization: string | null; status: "existing" | "new" | "no_org" }>;
   studentsNotInPlanner: Array<{ studentId: string; fullName: string; pinfl: string }>;
 }
 

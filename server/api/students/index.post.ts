@@ -7,13 +7,10 @@
  * Без ПИНФЛ слушатель создаётся без учётной записи.
  */
 
-import { randomUUID } from 'crypto';
 import { createStudent, studentExistsByPinfl, linkStudentToUser } from '../../repositories/studentRepository';
-import { executeQuery } from '../../utils/db';
-import { hashPassword } from '../../utils/auth';
+import { ensureStudentUser, studentAccountEmail } from '../../utils/studentAccount';
 import { logActivity } from '../../utils/activityLogger';
 import { z } from 'zod';
-import type { User } from '../../types/auth';
 import { Permission, requirePermission } from "../../utils/permissions";
 
 const studentSchema = z.object({
@@ -73,38 +70,16 @@ export default defineEventHandler(async (event) => {
     let userId: string | null = null;
     let accountEmail: string | null = null;
 
-    // Учётную запись создаём только при наличии ПИНФЛ
-    // Логин: ПИНФЛ@student.local, Пароль: ПИНФЛ
+    // Учётную запись создаём только при наличии ПИНФЛ (общая логика с Course Planner)
     if (pinfl) {
-      accountEmail = `${pinfl}@student.local`;
-
-      // Проверяем уникальность email в таблице users
-      const existingUsers = await executeQuery<User[]>(
-        'SELECT id FROM users WHERE email = ? LIMIT 1',
-        [accountEmail]
-      );
-
-      if (existingUsers.length === 0) {
-        // Пароль = ПИНФЛ (если не указан свой)
-        const password = data.accountPassword || pinfl;
-
-        // Хешируем пароль
-        const passwordHash = await hashPassword(password);
-
-        // Создаём пользователя с ролью STUDENT
-        userId = randomUUID();
-        await executeQuery(
-          `INSERT INTO users (id, role, name, email, password_hash, pinfl, workplace, position, created_at, updated_at)
-           VALUES (?, 'STUDENT', ?, ?, ?, ?, ?, ?, NOW(3), NOW(3))`,
-          [userId, data.fullName, accountEmail, passwordHash, pinfl, data.organization, data.position]
-        );
-
-        console.log(`[Students API] Создан пользователь: ${accountEmail} (role=STUDENT, password=${data.accountPassword ? 'custom' : 'ПИНФЛ'})`);
-      } else {
-        // Пользователь уже существует, используем его ID
-        userId = existingUsers[0].id;
-        console.log(`[Students API] Пользователь ${accountEmail} уже существует, связываем со студентом`);
-      }
+      accountEmail = studentAccountEmail(pinfl);
+      ({ userId } = await ensureStudentUser({
+        fullName: data.fullName,
+        pinfl,
+        organization: data.organization,
+        position: data.position,
+        password: data.accountPassword,
+      }));
     }
 
     // Создаём студента

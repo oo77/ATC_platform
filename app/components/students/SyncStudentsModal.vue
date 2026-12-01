@@ -447,6 +447,16 @@
                 </div>
               </div>
 
+              <!-- Организации планера, которых нет на платформе -->
+              <div v-if="result.missingOrganizations && result.missingOrganizations.length > 0" class="max-h-32 overflow-y-auto p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40 space-y-1 text-[11px] text-amber-800 dark:text-amber-300">
+                <h5 class="font-bold uppercase">Этих организаций нет на платформе</h5>
+                <p>Новые слушатели из них не добавлены (всего пропущено: {{ result.skipped }}), у существующих организация не изменена.</p>
+                <div v-for="org in result.missingOrganizations" :key="org.name" class="flex justify-between gap-2">
+                  <span class="truncate">• {{ org.name }}</span>
+                  <span class="font-mono flex-shrink-0">{{ org.count }}</span>
+                </div>
+              </div>
+
               <!-- Errors List if any -->
               <div v-if="result.errors && result.errors.length > 0" class="max-h-24 overflow-y-auto p-2 rounded-lg bg-rose-50/70 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-900/40 space-y-1 text-[11px]">
                 <h5 class="font-bold text-rose-800 dark:text-rose-300 text-[11px] uppercase">
