@@ -293,10 +293,10 @@
         :style="{ top: isPreviewMode ? '41px' : '0' }"
       >
         <div class="max-w-5xl mx-auto px-4 py-3">
-          <div class="flex items-center justify-between">
+          <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="flex items-center gap-4">
               <div
-                class="h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center"
+                class="h-10 w-10 shrink-0 rounded-lg bg-primary/10 flex items-center justify-center"
               >
                 <svg
                   class="w-5 h-5 text-primary"
@@ -324,7 +324,7 @@
               </div>
             </div>
 
-            <div class="flex items-center gap-3">
+            <div class="flex flex-wrap items-center justify-end gap-3 ml-auto">
               <!-- Переключатель языка (если вопросы переведены) -->
               <div
                 v-if="switchableLanguages.length > 1 && !isCompleted"
@@ -387,6 +387,25 @@
                 <span class="tabular-nums">{{
                   formatTimer(remainingTime)
                 }}</span>
+              </div>
+
+              <!-- ФИО сдающего -->
+              <div
+                v-if="userName"
+                class="flex items-center gap-2.5 pl-3 border-l border-gray-200 dark:border-gray-700"
+              >
+                <span
+                  class="h-10 w-10 shrink-0 rounded-full bg-linear-to-br from-primary to-purple-600 flex items-center justify-center text-sm font-semibold text-white"
+                  aria-hidden="true"
+                >
+                  {{ userInitials }}
+                </span>
+                <span
+                  class="max-w-56 text-sm font-medium leading-tight text-gray-900 dark:text-white line-clamp-2"
+                  :title="userName"
+                >
+                  {{ userName }}
+                </span>
               </div>
             </div>
           </div>
@@ -714,6 +733,18 @@ definePageMeta({
 
 const route = useRoute();
 const { authFetch } = useAuthFetch();
+
+// ФИО сдающего в шапке — как в меню пользователя на главной
+const { user } = useAuth();
+const userName = computed(() => user.value?.name?.trim() || "");
+const userInitials = computed(() =>
+  userName.value
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part.charAt(0))
+    .join("")
+    .toUpperCase()
+);
 
 // Вход с компьютера класса тестирования: после теста — выход и ожидание следующего
 const testingRoom = useTestingRoom();
